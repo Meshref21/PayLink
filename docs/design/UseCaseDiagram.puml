@@ -1,0 +1,181 @@
+@startuml PayLink_UseCases
+left to right direction
+skinparam shadowing false
+skinparam nodesep 40
+skinparam ranksep 150
+skinparam linetype polyline
+skinparam packageStyle rectangle
+skinparam defaultFontSize 12
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam package {
+  BackgroundColor #F7F7F7
+  BorderColor #AAAAAA
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam actor<<external system>> {
+  BackgroundColor #E6F4EA
+  BorderColor #2CA02C
+}
+skinparam legend {
+  BackgroundColor #FFFBE6
+  BorderColor #999999
+}
+
+' ===== Human actors, left =====
+actor "Customer" as Customer
+actor "Agent" as Agent
+
+' ===== Human actors, right =====
+actor "Support Employee" as Support
+actor "Admin" as Admin
+
+' ===== External systems, right =====
+actor "ElectroCo" as ElectroCo <<external system>>
+actor "AquaCo" as AquaCo <<external system>>
+actor "TopUpNet" as TopUpNet <<external system>>
+actor "SMS provider" as SMS <<external system>>
+
+rectangle "PayLink" {
+
+  package "Account and wallet" {
+    usecase "Customer registration" as UC01
+    usecase "Customer login" as UC02
+    usecase "Upgrade to verified" as UC03
+    usecase "View balance and transaction history" as UC04
+    usecase "Top up wallet" as UC05
+    usecase "Ledger-based balances" as UC06
+  }
+
+  package "Billers and inquiry" {
+    usecase "View billers and required fields" as UC08
+    usecase "Bill inquiry fee breakdown" as UC09
+    usecase "Standard Service Fee Calculation by Biller Category" as UC18
+    usecase "Configurable Promotion Period Fee Waiver" as UC19
+  }
+
+  package "Payment" {
+    usecase "Wallet payment with hold and release" as UC10
+    usecase "Agent Bill Payment and Commission Earning" as UC20
+    usecase "Biller timeout handling and re-query" as UC13
+    usecase "Idempotent payment processing" as UC11
+    usecase "Payment lifecycle state enforcement" as UC12
+  }
+
+  package "Payment controls" {
+    usecase "Single-Payment Minimum and Maximum Limit Enforcement" as UC21
+    usecase "Daily Cumulative Limit Enforcement by Account Tier" as UC22
+    usecase "Velocity-Based Temporary Account Blocking" as UC23
+  }
+
+  package "Biller integrations" {
+    usecase "ElectroCo Bill Inquiry and Immediate Payment" as UC15
+    usecase "AquaCo Bill Inquiry and Exact-Amount Payment" as UC16
+    usecase "TopUpNet Asynchronous Mobile Top-Up" as UC17
+    usecase "TopUpNet callback processing and deduplication" as UC14
+  }
+
+  package "Notifications" {
+    usecase "Completion and failure notifications" as UC26
+    usecase "Notification retry and undelivered status" as UC27
+  }
+
+  package "Support operations" {
+    usecase "Search Payment by Reference and View Full History" as UC24
+    usecase "Support Employee Block and Unblock Account" as UC25
+    usecase "Customer refund request" as UC31
+  }
+
+  package "Administration and reporting" {
+    usecase "Manage billers and services" as UC07
+    usecase "Dynamic configuration of fees and limits" as UC28
+    usecase "Daily report from settlement file" as UC30
+    usecase "Admin daily financial report" as UC32
+    usecase "Audit logging for money movements and admin actions" as UC29
+  }
+}
+
+' ===== Layout hints (invisible, longer to widen the gaps) =====
+UC05 -[hidden]---> UC08
+UC09 -[hidden]---> UC10
+UC10 -[hidden]---> UC21
+UC10 -[hidden]---> UC15
+UC31 -[hidden]---> UC29
+
+' ===== 1. Human actor associations: solid dark grey =====
+Customer -[#555555]-- UC01
+Customer -[#555555]-- UC02
+Customer -[#555555]-- UC03
+Customer -[#555555]-- UC04
+Customer -[#555555]-- UC05
+Customer -[#555555]-- UC08
+Customer -[#555555]-- UC09
+Customer -[#555555]-- UC10
+Customer -[#555555]-- UC31
+Agent -[#555555]-- UC02
+Agent -[#555555]-- UC20
+UC02 -[#555555]-- Support
+UC24 -[#555555]-- Support
+UC25 -[#555555]-- Support
+UC31 -[#555555]-- Support
+UC02 -[#555555]-- Admin
+UC07 -[#555555]-- Admin
+UC28 -[#555555]-- Admin
+UC30 -[#555555]-- Admin
+UC32 -[#555555]-- Admin
+
+' ===== 2. External system associations: thick solid green =====
+UC15 -[#2CA02C,thickness=3]-- ElectroCo
+UC16 -[#2CA02C,thickness=3]-- AquaCo
+UC17 -[#2CA02C,thickness=3]-- TopUpNet
+UC14 -[#2CA02C,thickness=3]-- TopUpNet
+UC26 -[#2CA02C,thickness=3]-- SMS
+
+' ===== 3. <<include>>: dashed blue =====
+UC10 .[#1F77B4,thickness=2]..> UC11 : <<include>>
+UC10 .[#1F77B4,thickness=2]..> UC12 : <<include>>
+UC10 .[#1F77B4,thickness=2]..> UC21 : <<include>>
+UC10 .[#1F77B4,thickness=2]..> UC22 : <<include>>
+UC10 .[#1F77B4,thickness=2]..> UC23 : <<include>>
+UC09 .[#1F77B4,thickness=2]..> UC18 : <<include>>
+UC05 .[#1F77B4,thickness=2]..> UC06 : <<include>>
+UC10 .[#1F77B4,thickness=2]..> UC06 : <<include>>
+UC31 .[#1F77B4,thickness=2]..> UC06 : <<include>>
+UC05 .[#1F77B4,thickness=2]..> UC29 : <<include>>
+UC10 .[#1F77B4,thickness=2]..> UC29 : <<include>>
+UC31 .[#1F77B4,thickness=2]..> UC29 : <<include>>
+UC07 .[#1F77B4,thickness=2]..> UC29 : <<include>>
+UC28 .[#1F77B4,thickness=2]..> UC29 : <<include>>
+
+' ===== 4. <<extend>>: dotted red, arrow towards base use case =====
+UC19 .[#D62728,thickness=2,dotted]..> UC18 : <<extend>>
+UC13 .[#D62728,thickness=2,dotted]..> UC10 : <<extend>>
+UC20 .[#D62728,thickness=2,dotted]..> UC10 : <<extend>>
+UC27 .[#D62728,thickness=2,dotted]..> UC26 : <<extend>>
+
+legend left
+  |= Line |= Meaning |
+  | <color:#555555>**——**</color> | Association: human actor to use case |
+  | <color:#2CA02C>**━━**</color> | Association: external system to use case |
+  | <color:#1F77B4>**- - ->**</color> | <<include>>: mandatory shared behaviour |
+  | <color:#D62728>**· · ·>**</color> | <<extend>>: optional or conditional behaviour |
+  | | |
+  |= Include reasons | |
+  | Payment -> Idempotent, Lifecycle, Single-Payment, Daily, Velocity | Each is checked on every payment |
+  | Bill inquiry -> Standard Service Fee | The fee always comes from the fee rules |
+  | Top up, Payment, Refund -> Ledger-based balances | Each creates ledger entries |
+  | Top up, Payment, Refund, Manage billers, Dynamic configuration -> Audit logging | Every money movement and admin action is logged |
+  | |
+  |= Extend reasons | |
+  | Promotion Period Fee Waiver -> Standard Service Fee | Only inside the promotion period |
+  | Biller timeout handling -> Wallet payment | Only when the biller times out |
+  | Agent Bill Payment -> Wallet payment | Only when an Agent pays for a customer |
+  | Notification retry -> Completion and failure notifications | Only when sending fails |
+endlegend
+
+@enduml
