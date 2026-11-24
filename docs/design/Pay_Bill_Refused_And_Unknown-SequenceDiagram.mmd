@@ -1,0 +1,48 @@
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Inter, Segoe UI, Arial, sans-serif"}}}%%
+sequenceDiagram
+    autonumber
+    actor Customer
+    participant PaymentOrchestrator
+    participant FraudCheckChain
+    participant Wallet
+    participant BillerAdapter
+    participant Biller as Biller (external)
+    participant RetryScheduler
+
+    Customer->>PaymentOrchestrator: initiatePayment(request, idempotencyKey)
+    Note over PaymentOrchestrator: Payment created. State: Initiated
+
+    PaymentOrchestrator->>FraudCheckChain: validate(payment, wallet)
+    FraudCheckChain-->>PaymentOrchestrator: Boolean
+    PaymentOrchestrator->>Wallet: getAvailableBalance()
+    Wallet-->>PaymentOrchestrator: Money
+
+    alt Fraud check fails or funds insufficient
+        Note over PaymentOrchestrator: State: Initiated to Rejected (final). Nothing held
+        PaymentOrchestrator-->>Customer: Payment (Rejected)
+    else Checks pass and funds sufficient
+        PaymentOrchestrator->>Wallet: placeHold(amount, reference)
+        Wallet-->>PaymentOrchestrator: Hold (ACTIVE, LedgerEntry HOLD_PLACED)
+        Note over PaymentOrchestrator,Wallet: State: Initiated to FundsHeld
+
+        PaymentOrchestrator->>BillerAdapter: pay(request)
+        Note over PaymentOrchestrator,BillerAdapter: State: FundsHeld to SentToBiller
+        BillerAdapter->>Biller: payment request
+
+        alt Biller refuses
+            Biller-->>BillerAdapter: refusal
+            BillerAdapter-->>PaymentOrchestrator: BillerResponse (refused)
+            Note over PaymentOrchestrator: State: SentToBiller to Failed
+            PaymentOrchestrator->>Wallet: releaseHold(hold)
+            Wallet-->>PaymentOrchestrator: hold released (LedgerEntry HOLD_RELEASED)
+            Note over PaymentOrchestrator,Wallet: State: Failed to Refunded (final)
+            PaymentOrchestrator-->>Customer: Payment (Refunded)
+        else No answer within 10 seconds
+            BillerAdapter-->>PaymentOrchestrator: BillerResponse (timedOut = true)
+            Note over PaymentOrchestrator,Wallet: State: SentToBiller to Unknown. Hold stays ACTIVE. Money stays held. Never refunded automatically
+            PaymentOrchestrator->>RetryScheduler: schedule(RetryCommand)
+            RetryScheduler-->>PaymentOrchestrator: re-query scheduled
+            Note right of RetryScheduler: Later RetryCommand calls BillerAdapter.queryStatus(reference)
+            PaymentOrchestrator-->>Customer: Payment (Unknown, result pending)
+        end
+    end

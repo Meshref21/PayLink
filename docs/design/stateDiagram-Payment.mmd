@@ -1,0 +1,46 @@
+%%{init: {
+  "theme": "base",
+  "themeVariables": {
+    "fontFamily": "Inter, Segoe UI, Arial, sans-serif",
+    "fontSize": "15px",
+    "lineColor": "#94a3b8",
+    "textColor": "#334155"
+  }
+}}%%
+stateDiagram-v2
+    direction TB
+
+    [*] --> Initiated: Customer submits bill payment
+
+    Initiated --> FundsHeld: Fraud checks pass and funds are sufficient
+    Initiated --> Rejected: Fraud check fails or funds are insufficient
+
+    FundsHeld --> SentToBiller: Payment request sent to biller
+
+    SentToBiller --> Completed: Biller confirms payment
+    SentToBiller --> Failed: Biller refuses payment
+    SentToBiller --> Unknown: No biller answer within time limit
+
+    Unknown --> Completed: Biller later confirms via callback, retry or settlement file
+    Unknown --> Failed: Biller later refuses or reconciliation finds no payment
+
+    Failed --> Refunded: Hold released back to wallet
+
+    Completed --> [*]
+    Rejected --> [*]
+    Refunded --> [*]
+
+    classDef normal fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef uncertain fill:#fffbeb,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef success fill:#f0fdf4,stroke:#16a34a,stroke-width:3px,color:#14532d
+    classDef failure fill:#fef2f2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d
+    classDef finalbad fill:#fef2f2,stroke:#dc2626,stroke-width:3px,color:#7f1d1d
+    classDef finalneutral fill:#f8fafc,stroke:#64748b,stroke-width:3px,color:#334155
+
+    class Initiated,FundsHeld,SentToBiller normal
+    class Unknown uncertain
+    class Completed success
+    class Failed failure
+    class Rejected finalbad
+    class Refunded finalneutral
+

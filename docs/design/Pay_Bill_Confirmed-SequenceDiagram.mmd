@@ -1,0 +1,59 @@
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Inter, Segoe UI, Arial, sans-serif"}}}%%
+sequenceDiagram
+    autonumber
+    actor Customer
+    participant PaymentOrchestrator
+    participant FeeCalculator
+    participant FraudCheckChain
+    participant Wallet
+    participant BillerAdapter
+    participant Biller as Biller (external)
+
+    Customer->>PaymentOrchestrator: initiatePayment(request, idempotencyKey)
+    PaymentOrchestrator->>PaymentOrchestrator: IdempotencyRecord.findByKey(key)
+
+    alt Key already exists
+        PaymentOrchestrator-->>Customer: originalResult (no new payment, no new charge)
+    else New key
+        Note over PaymentOrchestrator: Payment created. State: Initiated
+
+        PaymentOrchestrator->>PaymentOrchestrator: inquireBill(service, inputs)
+        Note right of PaymentOrchestrator: Adapter resolved with BillerAdapterFactory.getAdapter(biller)
+        PaymentOrchestrator->>BillerAdapter: inquire(request)
+        BillerAdapter->>Biller: bill inquiry
+        Biller-->>BillerAdapter: amount due
+        BillerAdapter-->>PaymentOrchestrator: BillerResponse
+        PaymentOrchestrator->>FeeCalculator: calculateFee(service, amount, promo)
+        FeeCalculator-->>PaymentOrchestrator: fee (Money)
+
+        PaymentOrchestrator->>FraudCheckChain: validate(payment, wallet)
+        FraudCheckChain-->>PaymentOrchestrator: true (checks pass)
+        PaymentOrchestrator->>Wallet: getAvailableBalance()
+        Note right of Wallet: Returns Money. Funds sufficient
+
+        PaymentOrchestrator->>Wallet: placeHold(amount, reference)
+        Wallet-->>PaymentOrchestrator: Hold (ACTIVE, LedgerEntry HOLD_PLACED)
+        Note over PaymentOrchestrator,Wallet: State: Initiated to FundsHeld
+
+        PaymentOrchestrator->>BillerAdapter: pay(request)
+        Note over PaymentOrchestrator,BillerAdapter: State: FundsHeld to SentToBiller
+        BillerAdapter->>Biller: payment request
+        Biller-->>BillerAdapter: confirmation
+        BillerAdapter-->>PaymentOrchestrator: BillerResponse (confirmed)
+        Note over PaymentOrchestrator: State: SentToBiller to Completed (final)
+
+        PaymentOrchestrator->>Wallet: convertHold(hold)
+        Note right of Wallet: Hold becomes CONVERTED (LedgerEntry HOLD_CONVERTED)
+        PaymentOrchestrator->>Wallet: addLedgerEntry(FEE_INCOME, fee, CREDIT, reference)
+
+        opt Agent involved
+            PaymentOrchestrator->>FeeCalculator: calculateCommission(fee, agent)
+            FeeCalculator-->>PaymentOrchestrator: Commission
+            PaymentOrchestrator->>Wallet: addLedgerEntry(COMMISSION, amount, CREDIT, reference)
+            Note right of Wallet: Credited to the agent's Wallet
+        end
+
+        PaymentOrchestrator->>PaymentOrchestrator: IdempotencyRecord.save()
+        PaymentOrchestrator-->>Customer: receipt (Completed)
+        Note right of Customer: Sent through NotificationService.publishStateChange(payment)
+    end
