@@ -1,0 +1,38 @@
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Inter, Segoe UI, Arial, sans-serif"}}}%%
+sequenceDiagram
+    autonumber
+    actor Customer
+    participant PaymentOrchestrator
+    participant Payment
+    participant Wallet
+    participant AuditLog
+    participant NotificationService
+
+    Note over PaymentOrchestrator,Payment: Trigger: handleBillerOutcome<br/>finds the payment Failed
+    PaymentOrchestrator->>Payment: refund()
+    Note over Payment: State checked by<br/>PaymentState.refund(payment)
+
+    alt Payment is in Failed
+        Note over Payment: State: Failed
+        Payment->>Wallet: releaseHold(hold)
+        Wallet-->>Payment: hold released
+        Payment->>Wallet: addLedgerEntry(HOLD_RELEASED, amount, CREDIT, reference)
+        Wallet-->>Payment: LedgerEntry
+        Payment->>Payment: transitionTo(Refunded)
+        Note over Payment,Wallet: State: Failed to Refunded (final)
+        Payment-->>PaymentOrchestrator: refunded
+
+        PaymentOrchestrator->>AuditLog: write(who, why, action, entityType, entityId)
+        AuditLog-->>PaymentOrchestrator: AuditLog entry
+
+        PaymentOrchestrator->>NotificationService: publishStateChange(payment)
+        alt Notification fails
+            NotificationService-->>PaymentOrchestrator: notification failed
+            Note over PaymentOrchestrator,NotificationService: Refund stays valid.<br/>Retried 3 times, then undelivered
+        else Notification sent
+            NotificationService->>Customer: SMS and push: money returned
+        end
+    else Payment is not in Failed
+        Payment-->>PaymentOrchestrator: refund not allowed
+        Note over Payment: State unchanged.<br/>Unknown is never refunded
+    end
