@@ -1,0 +1,441 @@
+@startuml
+!theme plain
+hide circle
+top to bottom direction
+
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam nodesep 60
+skinparam ranksep 75
+skinparam padding 8
+skinparam roundcorner 6
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+
+skinparam package {
+  BorderColor #64748B
+  FontColor #0F172A
+  FontSize 14
+  FontStyle bold
+}
+
+skinparam entity {
+  BackgroundColor #FFFFFF
+  BorderColor #334155
+  HeaderBackgroundColor #E2E8F0
+  FontColor #0F172A
+  AttributeFontSize 11
+}
+
+skinparam arrow {
+  Color #475569
+  FontColor #1E293B
+  FontSize 11
+  Thickness 1.3
+}
+
+' ==============================================================================
+' TIER 1 (TOP): ACCOUNTS/WALLET & BILLER CATALOG
+' ==============================================================================
+
+package "Accounts and Wallet" #EFF6FF {
+  entity "users" as users {
+    * id : UUID <<PK>>
+    --
+    * full_name : VARCHAR
+    * phone_number : VARCHAR <<UK>>
+    email : VARCHAR <<UK>>
+    * password_hash : VARCHAR
+    * role : VARCHAR
+    * verification_level : VARCHAR
+    * status : VARCHAR
+    national_id : VARCHAR <<UK>>
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+  }
+
+  entity "wallets" as wallets {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK, UK>>
+    * currency : VARCHAR
+    * status : VARCHAR
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+  }
+
+  entity "holds" as holds {
+    * id : UUID <<PK>>
+    --
+    * wallet_id : UUID <<FK>>
+    * payment_id : UUID <<FK, UK>>
+    * amount : DECIMAL
+    * currency : VARCHAR
+    * status : VARCHAR
+    * expires_at : TIMESTAMP
+    released_at : TIMESTAMP
+    * created_at : TIMESTAMP
+  }
+
+  entity "ledger_entries" as ledger_entries {
+    * id : UUID <<PK>>
+    --
+    * wallet_id : UUID <<FK>>
+    payment_id : UUID <<FK>>
+    hold_id : UUID <<FK>>
+    commission_id : UUID <<FK>>
+    * entry_type : VARCHAR
+    * balance_bucket : VARCHAR
+    * amount : DECIMAL
+    * currency : VARCHAR
+    * reference_code : VARCHAR <<UK>>
+    description : TEXT
+    * created_at : TIMESTAMP
+  }
+}
+
+package "Biller Catalog" #ECFDF5 {
+  entity "billers" as billers {
+    * id : UUID <<PK>>
+    --
+    * code : VARCHAR <<UK>>
+    * name_en : VARCHAR
+    * name_ar : VARCHAR
+    * category : VARCHAR
+    logo_url : VARCHAR
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+  }
+
+  entity "biller_services" as biller_services {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID <<FK>>
+    * service_code : VARCHAR <<UK>>
+    * name_en : VARCHAR
+    * name_ar : VARCHAR
+    * supports_inquiry : BOOLEAN
+    * supports_partial_pay : BOOLEAN
+    * min_amount : DECIMAL
+    * max_amount : DECIMAL
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+  }
+
+  entity "service_input_fields" as service_input_fields {
+    * id : UUID <<PK>>
+    --
+    * biller_service_id : UUID <<FK>>
+    * field_key : VARCHAR
+    * label_en : VARCHAR
+    * label_ar : VARCHAR
+    * data_type : VARCHAR
+    validation_regex : VARCHAR
+    * is_required : BOOLEAN
+    * display_order : INT
+    * created_at : TIMESTAMP
+  }
+}
+
+' ==============================================================================
+' TIER 2 (MIDDLE): PAYMENT PROCESSING & FEES/COMMISSIONS
+' ==============================================================================
+
+package "Payment Processing" #FEFCE8 {
+  entity "idempotency_keys" as idempotency_keys {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK>>
+    * key_value : VARCHAR <<UK>>
+    * request_hash : VARCHAR
+    response_status_code : INT
+    response_body : TEXT
+    * expires_at : TIMESTAMP
+    * created_at : TIMESTAMP
+  }
+
+  entity "payments" as payments {
+    * id : UUID <<PK>>
+    --
+    * reference_number : VARCHAR <<UK>>
+    * customer_id : UUID <<FK>>
+    agent_id : UUID <<FK>>
+    * biller_service_id : UUID <<FK>>
+    * idempotency_key_id : UUID <<FK, UK>>
+    fee_rule_id : UUID <<FK>>
+    promotion_id : UUID <<FK>>
+    * billing_account_number : VARCHAR
+    input_payload : TEXT
+    * bill_amount : DECIMAL
+    * fee_amount : DECIMAL
+    * discount_amount : DECIMAL
+    * total_debited_amount : DECIMAL
+    * currency : VARCHAR
+    * current_state : VARCHAR
+    biller_transaction_ref : VARCHAR
+    failure_reason : TEXT
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+  }
+
+  entity "payment_state_history" as payment_state_history {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK>>
+    changed_by_user_id : UUID <<FK>>
+    from_state : VARCHAR
+    * to_state : VARCHAR
+    reason : TEXT
+    metadata : TEXT
+    * created_at : TIMESTAMP
+  }
+}
+
+package "Fees and Commissions" #FAF5FF {
+  entity "fee_rules" as fee_rules {
+    * id : UUID <<PK>>
+    --
+    biller_service_id : UUID <<FK>>
+    * name : VARCHAR
+    * payer_role : VARCHAR
+    * fee_type : VARCHAR
+    * flat_amount : DECIMAL
+    * percentage_rate : DECIMAL
+    * min_fee : DECIMAL
+    * max_fee : DECIMAL
+    * effective_from : TIMESTAMP
+    effective_to : TIMESTAMP
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+  }
+
+  entity "promotions" as promotions {
+    * id : UUID <<PK>>
+    --
+    biller_service_id : UUID <<FK>>
+    * promo_code : VARCHAR <<UK>>
+    * name : VARCHAR
+    * discount_type : VARCHAR
+    * discount_value : DECIMAL
+    * max_discount_amount : DECIMAL
+    * min_bill_amount : DECIMAL
+    * usage_limit_total : INT
+    * usage_limit_per_user : INT
+    * valid_from : TIMESTAMP
+    * valid_to : TIMESTAMP
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+  }
+
+  entity "commissions" as commissions {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK, UK>>
+    * agent_id : UUID <<FK>>
+    * applied_rate_percent : DECIMAL
+    * flat_bonus_amount : DECIMAL
+    * commission_amount : DECIMAL
+    * currency : VARCHAR
+    * status : VARCHAR
+    * created_at : TIMESTAMP
+    settled_at : TIMESTAMP
+  }
+}
+
+' ==============================================================================
+' TIER 3 (BOTTOM): NOTIFICATIONS, RECONCILIATION & CROSS-CUTTING
+' ==============================================================================
+
+package "Notifications" #FFF7ED {
+  entity "message_templates" as message_templates {
+    * id : UUID <<PK>>
+    --
+    * template_code : VARCHAR <<UK>>
+    * channel : VARCHAR
+    * language : VARCHAR
+    subject : VARCHAR
+    * body_template : TEXT
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+  }
+
+  entity "notifications" as notifications {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK>>
+    * template_id : UUID <<FK>>
+    payment_id : UUID <<FK>>
+    * channel : VARCHAR
+    * recipient_address : VARCHAR
+    * rendered_body : TEXT
+    * status : VARCHAR
+    provider_message_id : VARCHAR
+    sent_at : TIMESTAMP
+    * created_at : TIMESTAMP
+  }
+}
+
+package "Reconciliation" #FEF2F2 {
+  entity "settlement_files" as settlement_files {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID <<FK>>
+    * file_name : VARCHAR <<UK>>
+    * settlement_date : DATE
+    * total_record_count : INT
+    * total_amount : DECIMAL
+    * currency : VARCHAR
+    * status : VARCHAR
+    * processed_at : TIMESTAMP
+    * created_at : TIMESTAMP
+  }
+
+  entity "settlement_records" as settlement_records {
+    * id : UUID <<PK>>
+    --
+    * settlement_file_id : UUID <<FK>>
+    payment_id : UUID <<FK>>
+    * biller_transaction_ref : VARCHAR
+    * payment_reference_number : VARCHAR
+    * settled_amount : DECIMAL
+    * biller_fee_amount : DECIMAL
+    * settlement_status : VARCHAR
+    * transaction_timestamp : TIMESTAMP
+    * created_at : TIMESTAMP
+  }
+
+  entity "reconciliation_discrepancies" as reconciliation_discrepancies {
+    * id : UUID <<PK>>
+    --
+    * settlement_record_id : UUID <<FK>>
+    payment_id : UUID <<FK>>
+    resolved_by_user_id : UUID <<FK>>
+    * discrepancy_type : VARCHAR
+    * expected_amount : DECIMAL
+    * actual_amount : DECIMAL
+    * status : VARCHAR
+    resolution_notes : TEXT
+    resolved_at : TIMESTAMP
+    * created_at : TIMESTAMP
+  }
+}
+
+package "Cross-cutting" #F1F5F9 {
+  entity "audit_log" as audit_log {
+    * id : UUID <<PK>>
+    --
+    actor_user_id : UUID <<FK>>
+    * actor_role : VARCHAR
+    * action : VARCHAR
+    * entity_type : VARCHAR
+    * entity_id : UUID
+    * reason : TEXT
+    old_values : TEXT
+    new_values : TEXT
+    ip_address : VARCHAR
+    * created_at : TIMESTAMP
+  }
+
+  entity "config_settings" as config_settings {
+    * id : UUID <<PK>>
+    --
+    updated_by_user_id : UUID <<FK>>
+    * setting_key : VARCHAR <<UK>>
+    * setting_value : VARCHAR
+    * value_type : VARCHAR
+    * category : VARCHAR
+    description : TEXT
+    * updated_at : TIMESTAMP
+  }
+}
+
+' ==============================================================================
+' GRID ALIGNMENT SPINE (ENFORCES CLEAN HORIZONTAL & VERTICAL TABLE COLUMNS)
+' ==============================================================================
+
+users -[hidden]right-> wallets
+wallets -[hidden]right-> holds
+holds -[hidden]right-> ledger_entries
+ledger_entries -[hidden]right-> billers
+billers -[hidden]right-> biller_services
+biller_services -[hidden]right-> service_input_fields
+
+idempotency_keys -[hidden]right-> payments
+payments -[hidden]right-> payment_state_history
+payment_state_history -[hidden]right-> fee_rules
+fee_rules -[hidden]right-> promotions
+promotions -[hidden]right-> commissions
+
+message_templates -[hidden]right-> notifications
+notifications -[hidden]right-> settlement_files
+settlement_files -[hidden]right-> settlement_records
+settlement_records -[hidden]right-> reconciliation_discrepancies
+reconciliation_discrepancies -[hidden]right-> audit_log
+audit_log -[hidden]right-> config_settings
+
+users -[hidden]down-> idempotency_keys
+holds -[hidden]down-> payments
+billers -[hidden]down-> fee_rules
+idempotency_keys -[hidden]down-> message_templates
+payments -[hidden]down-> settlement_files
+commissions -[hidden]down-> audit_log
+
+' ==============================================================================
+' INTRA-PACKAGE RELATIONSHIPS
+' ==============================================================================
+
+users ||--|| wallets : "owns"
+wallets ||--o{ holds : "reserves"
+wallets ||--o{ ledger_entries : "records"
+holds |o--o{ ledger_entries : "generates"
+
+billers ||--|{ biller_services : "offers"
+biller_services ||--o{ service_input_fields : "requires"
+
+idempotency_keys ||--|| payments : "deduplicates"
+payments ||--|{ payment_state_history : "logs"
+
+message_templates ||--o{ notifications : "formats"
+
+settlement_files ||--|{ settlement_records : "contains"
+settlement_records ||--o{ reconciliation_discrepancies : "flags"
+
+' ==============================================================================
+' CROSS-PACKAGE RELATIONSHIPS (COLOR-CODED BY SOURCE)
+' ==============================================================================
+
+' From Users (#2563EB Blue)
+users ||--o{ idempotency_keys #2563EB;text:2563EB : "generates"
+users ||--o{ payments #2563EB;text:2563EB : "customer"
+users |o--o{ payments #2563EB;text:2563EB : "agent"
+users |o--o{ payment_state_history #2563EB;text:2563EB : "changes"
+users ||--o{ commissions #2563EB;text:2563EB : "earns"
+users ||--o{ notifications #2563EB;text:2563EB : "receives"
+users |o--o{ reconciliation_discrepancies #2563EB;text:2563EB : "resolves"
+users |o--o{ audit_log #2563EB;text:2563EB : "performs"
+users |o--o{ config_settings #2563EB;text:2563EB : "modifies"
+
+' From Biller Catalog (#059669 Green)
+biller_services ||--o{ payments #059669;text:059669 : "paid for"
+biller_services |o--o{ fee_rules #059669;text:059669 : "scoped to"
+biller_services |o--o{ promotions #059669;text:059669 : "eligible for"
+billers ||--o{ settlement_files #059669;text:059669 : "provides"
+
+' From Payments (#D97706 Amber)
+payments ||--o| holds #D97706;text:D97706 : "locks funds"
+payments |o--o{ ledger_entries #D97706;text:D97706 : "posts"
+payments ||--o| commissions #D97706;text:D97706 : "generates"
+payments |o--o{ notifications #D97706;text:D97706 : "triggers"
+payments |o--o{ settlement_records #D97706;text:D97706 : "matched in"
+payments |o--o{ reconciliation_discrepancies #D97706;text:D97706 : "disputed in"
+
+' From Fees & Commissions (#7C3AED Purple)
+fee_rules |o--o{ payments #7C3AED;text:7C3AED : "applied to"
+promotions |o--o{ payments #7C3AED;text:7C3AED : "discounted by"
+commissions |o--o{ ledger_entries #7C3AED;text:7C3AED : "settles via"
+
+@enduml
