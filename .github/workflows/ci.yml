@@ -1,0 +1,54 @@
+name: CI
+
+# Run on every push and every pull request
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    # Temporary PostgreSQL so the context-loads test can connect
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: paylink
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d paylink"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/paylink
+      DB_USER: ci_user
+      DB_PASSWORD: ci_password
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (with Maven cache)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Build with Maven
+        run: mvn -B -DskipTests package
+
+      - name: Lint (Checkstyle)
+        run: mvn -B checkstyle:check
+
+      - name: Run tests
+        run: mvn -B test
+
+      - name: Build Docker image (no push)
+        run: docker build -t paylink:ci .
