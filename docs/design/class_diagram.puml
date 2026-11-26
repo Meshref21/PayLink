@@ -1,0 +1,606 @@
+@startuml PayLink_Domain_Model
+title PayLink — Domain Class Diagram
+
+' ==============================================================================
+' VISUAL READABILITY & ANTI-CROWDING SETTINGS
+' ==============================================================================
+top to bottom direction
+skinparam linetype ortho
+skinparam nodesep 75
+skinparam ranksep 85
+skinparam padding 8
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "Segoe UI", Arial, sans-serif
+skinparam defaultFontSize 12
+skinparam arrowFontSize 10
+skinparam arrowColor #4A5568
+skinparam classBorderColor #2D3748
+skinparam packageBorderColor #A0AEC0
+
+hide empty methods
+
+' ==============================================================================
+' ROW 1: CROSS-CUTTING & CORE ACTORS/CATALOG
+' ==============================================================================
+package "Cross-cutting" #F8FAFC {
+  class Money <<Value Object>> {
+    +amount : Decimal
+    +currency : String
+    +add(other : Money) : Money
+    +subtract(other : Money) : Money
+    +multiply(factor : Decimal) : Money
+    +isGreaterThanOrEqual(other : Money) : Boolean
+  }
+
+  class AuditLog {
+    +id : String
+    +who : String
+    +when : DateTime
+    +why : String
+    +action : String
+    +entityType : String
+    +entityId : String
+  }
+
+  class ConfigurationSetting {
+    +key : String
+    +value : String
+    +description : String
+    +updatedAt : DateTime
+  }
+}
+
+package "Accounts and Wallet" #EFF6FF {
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+
+  enum WalletStatus {
+    ACTIVE
+    SUSPENDED
+    CLOSED
+  }
+
+  enum LedgerEntryType {
+    TOP_UP
+    HOLD_PLACED
+    HOLD_RELEASED
+    HOLD_CONVERTED
+    PAYMENT_SETTLED
+    REFUND
+    COMMISSION
+  }
+
+  enum EntryDirection {
+    CREDIT
+    DEBIT
+  }
+
+  enum HoldStatus {
+    ACTIVE
+    RELEASED
+    CONVERTED
+  }
+
+  abstract class User {
+    +id : String
+    +fullName : String
+    +email : String
+    +phoneNumber : String
+    +verificationLevel : VerificationLevel
+    +active : Boolean
+  }
+
+  class Customer {
+    +dailyLimitOverride : Money
+  }
+
+  class Agent {
+    +agentCode : String
+    +commissionRate : Decimal
+  }
+
+  class Admin {
+    +adminLevel : String
+  }
+
+  class SupportEmployee {
+    +department : String
+  }
+
+  class Wallet {
+    +id : String
+    +status : WalletStatus
+    +getAvailableBalance() : Money
+    +getHeldBalance() : Money
+  }
+
+  class LedgerEntry {
+    +id : String
+    +type : LedgerEntryType
+    +amount : Money
+    +direction : EntryDirection
+    +reference : String
+    +timestamp : DateTime
+  }
+
+  class Hold {
+    +id : String
+    +amount : Money
+    +status : HoldStatus
+    +createdAt : DateTime
+    +resolvedAt : DateTime
+    +release() : void
+    +convert() : void
+  }
+
+  class TopUp {
+    +id : String
+    +reference : String
+    +amount : Money
+    +source : String
+    +timestamp : DateTime
+  }
+
+  class Refund {
+    +id : String
+    +reference : String
+    +amount : Money
+    +reason : String
+    +timestamp : DateTime
+  }
+
+  User <|-- Customer
+  User <|-- Agent
+  User <|-- Admin
+  User <|-- SupportEmployee
+  User -right-> "1" VerificationLevel
+
+  Customer "1" -down- "1" Wallet : owns >
+  Agent "1" -down- "1" Wallet : owns >
+
+  Wallet -right-> "1" WalletStatus
+  Wallet "1" *-down- "0..*" LedgerEntry : derives balances >
+  Wallet "1" *-down- "0..*" Hold : tracks >
+  Wallet "1" -down- "0..*" TopUp : funded by >
+  Wallet "1" -down- "0..*" Refund : credited via >
+
+  Hold "1" --> "1..2" LedgerEntry : records >
+  TopUp "1" --> "1" LedgerEntry : records >
+  Refund "1" --> "1" LedgerEntry : records >
+
+  Hold -down-> "1" HoldStatus
+  LedgerEntry -down-> "1" LedgerEntryType
+  LedgerEntry -down-> "1" EntryDirection
+}
+
+package "Biller Catalog" #ECFDF5 {
+  class Biller {
+    +id : String
+    +name : String
+    +code : String
+    +active : Boolean
+  }
+
+  class BillerService {
+    +id : String
+    +type : String
+    +minAmount : Money
+    +maxAmount : Money
+    +active : Boolean
+  }
+
+  class InputField {
+    +id : String
+    +name : String
+    +type : String
+    +required : Boolean
+    +validationPattern : String
+  }
+
+  Biller "1" *-down- "1..*" BillerService : offers >
+  BillerService "1" *-down- "1..*" InputField : requires >
+}
+
+' ==============================================================================
+' ROW 2: FRAUD CHECKS | PAYMENT PROCESSING | FEES & COMMISSIONS
+' ==============================================================================
+package "Fraud Checks" #FEF2F2 {
+  interface FraudRule {
+    +setNext(next : FraudRule) : FraudRule
+    +evaluate(payment : Payment, wallet : Wallet) : Boolean
+  }
+
+  class DailyLimitRule {
+    +evaluate(payment : Payment, wallet : Wallet) : Boolean
+  }
+
+  class VelocityRule {
+    +maxTransactionsPerWindow : Integer
+    +windowMinutes : Integer
+    +evaluate(payment : Payment, wallet : Wallet) : Boolean
+  }
+
+  class BlockedAccountRule {
+    +evaluate(payment : Payment, wallet : Wallet) : Boolean
+  }
+
+  class FraudCheckChain {
+    +validate(payment : Payment, wallet : Wallet) : Boolean
+  }
+
+  FraudRule <|.. DailyLimitRule
+  FraudRule <|.. VelocityRule
+  FraudRule <|.. BlockedAccountRule
+  FraudRule "0..1" o-right- "1" FraudRule : next >
+  FraudCheckChain "1" -down-> "1" FraudRule : head >
+}
+
+package "Payment Processing" #FFFBEB {
+  class Payment {
+    +id : String
+    +reference : String
+    +amount : Money
+    +fee : Money
+    +total : Money
+    +inputValues : Map<String, String>
+    +createdAt : DateTime
+    +transitionTo(nextState : PaymentState) : void
+    +holdFunds() : void
+    +reject() : void
+    +sendToBiller() : void
+    +complete() : void
+    +fail() : void
+    +markUnknown() : void
+    +refund() : void
+  }
+
+  interface PaymentState {
+    +getName() : String
+    +holdFunds(payment : Payment) : void
+    +reject(payment : Payment) : void
+    +sendToBiller(payment : Payment) : void
+    +complete(payment : Payment) : void
+    +fail(payment : Payment) : void
+    +markUnknown(payment : Payment) : void
+    +refund(payment : Payment) : void
+  }
+
+  class Initiated
+  class FundsHeld
+  class SentToBiller
+  class Completed
+  class Failed
+  class Unknown
+  class Rejected
+  class Refunded
+
+  class IdempotencyRecord {
+    +key : String
+    +originalResult : String
+    +createdAt : DateTime
+  }
+
+  class PaymentOrchestrator {
+    +inquireBill(service : BillerService, inputs : Map<String, String>) : BillInquiry
+    +initiatePayment(request : BillerRequest, idempotencyKey : String) : Payment
+    +handleBillerOutcome(payment : Payment, response : BillerResponse) : void
+  }
+
+  class BillInquiry {
+    +id : String
+    +amountDue : Money
+    +fee : Money
+    +total : Money
+    +inquiryReference : String
+    +expiresAt : DateTime
+  }
+
+  PaymentState <|.. Initiated
+  PaymentState <|.. FundsHeld
+  PaymentState <|.. SentToBiller
+  PaymentState <|.. Completed
+  PaymentState <|.. Failed
+  PaymentState <|.. Unknown
+  PaymentState <|.. Rejected
+  PaymentState <|.. Refunded
+
+  Payment "1" o-right- "1" PaymentState : state >
+  Payment "1" -left- "0..1" IdempotencyRecord : deduplicated by >
+  PaymentOrchestrator .down.> Payment : orchestrates >
+  PaymentOrchestrator .left.> IdempotencyRecord : checks >
+  PaymentOrchestrator .right.> BillInquiry : creates >
+}
+
+package "Fees and Commissions" #FAF5FF {
+  interface FeeStrategy {
+    +calculate(amount : Money) : Money
+  }
+
+  class FixedFee {
+    +flatAmount : Money
+  }
+
+  class PercentageFee {
+    +rate : Decimal
+  }
+
+  class TieredFee {
+    +tiers : Map<Money, Decimal>
+  }
+
+  class PromotionFee {
+    +discountRate : Decimal
+  }
+
+  class FeeCalculator {
+    +calculateFee(service : BillerService, amount : Money, promo : Promotion) : Money
+  }
+
+  class Commission {
+    +id : String
+    +percentage : Decimal
+    +amount : Money
+  }
+
+  class Promotion {
+    +id : String
+    +startDate : DateTime
+    +endDate : DateTime
+    +active : Boolean
+    +isValidOn(date : DateTime) : Boolean
+  }
+
+  FeeStrategy <|.. FixedFee
+  FeeStrategy <|.. PercentageFee
+  FeeStrategy <|.. TieredFee
+  FeeStrategy <|.. PromotionFee
+
+  FeeCalculator "1" o-down- "1" FeeStrategy : applies >
+  FeeCalculator .right.> Promotion : checks >
+  PromotionFee "0..*" -right-> "1" Promotion : wraps >
+}
+
+' ==============================================================================
+' ROW 3: BILLER INTEGRATION | NOTIFICATIONS | RECONCILIATION
+' ==============================================================================
+package "Biller Integration" #F0FDFA {
+  interface BillerAdapter {
+    +inquire(request : BillerRequest) : BillerResponse
+    +pay(request : BillerRequest) : BillerResponse
+    +queryStatus(reference : String) : BillerResponse
+  }
+
+  class ElectroCoAdapter
+  class AquaCoAdapter
+  class TopUpNetAdapter
+
+  class BillerAdapterFactory {
+    +getAdapter(biller : Biller) : BillerAdapter
+  }
+
+  class BillerRequest {
+    +reference : String
+    +billerCode : String
+    +serviceType : String
+    +amount : Money
+    +inputFields : Map<String, String>
+  }
+
+  class BillerResponse {
+    +reference : String
+    +billerTransactionId : String
+    +status : String
+    +message : String
+    +timedOut : Boolean
+  }
+
+  class CallbackHandler {
+    +handleCallback(payload : String) : BillerResponse
+  }
+
+  class RetryCommand {
+    +id : String
+    +attemptNumber : Integer
+    +scheduledAt : DateTime
+    +execute() : BillerResponse
+  }
+
+  class RetryScheduler {
+    +intervalsMinutes : List<Integer>
+    +schedule(command : RetryCommand) : void
+    +cancel(paymentReference : String) : void
+  }
+
+  BillerAdapter <|.. ElectroCoAdapter
+  BillerAdapter <|.. AquaCoAdapter
+  BillerAdapter <|.. TopUpNetAdapter
+
+  BillerAdapterFactory .down.> BillerAdapter : creates >
+  BillerAdapter .left.> BillerRequest : accepts >
+  BillerAdapter .right.> BillerResponse : returns >
+  CallbackHandler .up.> TopUpNetAdapter : delegates >
+  RetryScheduler "1" o-down- "0..*" RetryCommand : schedules >
+  RetryCommand .up.> BillerAdapter : invokes >
+}
+
+package "Notifications" #EEF2FF {
+  enum NotificationStatus {
+    PENDING
+    SENT
+    FAILED
+  }
+
+  class Notification {
+    +id : String
+    +recipient : String
+    +content : String
+    +status : NotificationStatus
+    +retryCount : Integer
+    +sentAt : DateTime
+  }
+
+  interface NotificationChannel {
+    +send(notification : Notification) : Boolean
+  }
+
+  class SmsChannel
+  class EmailChannel
+  class PushChannel
+
+  class MessageTemplate {
+    +id : String
+    +eventCode : String
+    +subject : String
+    +bodyPattern : String
+    +render(params : Map<String, String>) : String
+  }
+
+  interface PaymentEventListener {
+    +onPaymentStateChanged(payment : Payment) : void
+  }
+
+  class NotificationService {
+    +publishStateChange(payment : Payment) : void
+    +dispatch(notification : Notification) : void
+  }
+
+  NotificationChannel <|.. SmsChannel
+  NotificationChannel <|.. EmailChannel
+  NotificationChannel <|.. PushChannel
+  PaymentEventListener <|.. NotificationService
+
+  Notification "0..*" -down-> "1" MessageTemplate : uses >
+  Notification "0..*" -down-> "1" NotificationChannel : via >
+  Notification -right-> "1" NotificationStatus
+  NotificationService "1" o-right- "0..*" PaymentEventListener : notifies >
+  NotificationService .down.> Notification : dispatches >
+}
+
+package "Reconciliation" #FFF7ED {
+  enum DiscrepancyType {
+    MISSING_IN_SETTLEMENT
+    MISSING_IN_PAYLINK
+    AMOUNT_MISMATCH
+    STATUS_MISMATCH
+  }
+
+  class SettlementFile {
+    +id : String
+    +fileName : String
+    +settlementDate : Date
+    +receivedAt : DateTime
+  }
+
+  class SettlementRecord {
+    +id : String
+    +paymentReference : String
+    +billerTransactionId : String
+    +settledAmount : Money
+    +billerStatus : String
+  }
+
+  class ReconciliationReport {
+    +id : String
+    +runDate : DateTime
+    +totalMatched : Integer
+    +totalDiscrepancies : Integer
+  }
+
+  class Discrepancy {
+    +id : String
+    +type : DiscrepancyType
+    +expectedAmount : Money
+    +actualAmount : Money
+    +resolved : Boolean
+  }
+
+  class ReconciliationService {
+    +reconcile(file : SettlementFile) : ReconciliationReport
+  }
+
+  SettlementFile "1" *-down- "1..*" SettlementRecord : contains >
+  ReconciliationReport "1" -left-> "1" SettlementFile : summarizes >
+  ReconciliationReport "1" *-down- "0..*" Discrepancy : lists >
+  Discrepancy -right-> "1" DiscrepancyType
+  Discrepancy "0..*" -left-> "0..1" SettlementRecord : references >
+  ReconciliationService .down.> SettlementFile : processes >
+  ReconciliationService .down.> ReconciliationReport : generates >
+}
+
+' ==============================================================================
+' INVISIBLE LAYOUT GRID ANCHORS (Forces a clean 3x3 package matrix)
+' ==============================================================================
+"Cross-cutting" -[hidden]right- "Accounts and Wallet"
+"Accounts and Wallet" -[hidden]right- "Biller Catalog"
+
+"Fraud Checks" -[hidden]right- "Payment Processing"
+"Payment Processing" -[hidden]right- "Fees and Commissions"
+
+"Biller Integration" -[hidden]right- "Notifications"
+"Notifications" -[hidden]right- "Reconciliation"
+
+"Cross-cutting" -[hidden]down- "Fraud Checks"
+"Accounts and Wallet" -[hidden]down- "Payment Processing"
+"Biller Catalog" -[hidden]down- "Fees and Commissions"
+
+"Fraud Checks" -[hidden]down- "Biller Integration"
+"Payment Processing" -[hidden]down- "Notifications"
+"Fees and Commissions" -[hidden]down- "Reconciliation"
+
+' ==============================================================================
+' CROSS-PACKAGE ASSOCIATIONS (Clean, Short, Non-Crossing Paths)
+' ==============================================================================
+
+' Accounts & Wallet <-> Payment Processing
+Payment "0..*" -up-> "1" User : initiated by >
+Payment "0..*" -up-> "0..1" Customer : on behalf of >
+Payment "0..*" -up-> "0..1" Agent : processed by >
+Payment "0..*" -up-> "1" Wallet : debits payer wallet >
+Payment "1" -up- "0..1" Hold : reserves >
+Payment "1" -up- "0..1" Refund : reversed by >
+
+' Biller Catalog <-> Payment Processing & Fees
+Payment "0..*" -up-> "1" BillerService : pays >
+BillInquiry "0..*" -up-> "1" BillerService : queries >
+Promotion "0..*" -up-> "1" Biller : applies to >
+
+' Fraud & Fees <-> Payment Processing & Accounts
+PaymentOrchestrator .left.> FraudCheckChain : validates >
+PaymentOrchestrator .right.> FeeCalculator : calculates fee >
+Commission "1" -left- "1" Payment : from >
+Commission "0..*" -up-> "1" Agent : earned by >
+Commission "1" -up-> "1" LedgerEntry : credits wallet >
+
+' Payment Processing <-> Biller Integration, Notifications, Reconciliation
+PaymentOrchestrator .down.> BillerAdapterFactory : resolves >
+PaymentOrchestrator .down.> RetryScheduler : schedules >
+RetryCommand "0..*" -up-> "1" Payment : re-queries >
+CallbackHandler .up.> PaymentOrchestrator : notifies >
+
+Payment "1" o-down- "0..*" PaymentEventListener : observed by >
+Notification "0..*" -up-> "1" User : sent to >
+
+SettlementRecord "0..1" -up-> "0..1" Payment : matches >
+Discrepancy "0..*" -up-> "0..1" Payment : flags >
+ReconciliationService .up.> PaymentOrchestrator : resolves Unknown >
+SettlementFile "0..*" -up-> "1" Biller : from >
+
+' Cross-cutting Governance
+AuditLog .down.> User : audits >
+AuditLog .down.> Payment : audits >
+AuditLog .down.> ConfigurationSetting : audits >
+ConfigurationSetting .down.> FraudRule : configures >
+ConfigurationSetting .down.> FeeStrategy : configures >
+
+legend right
+  |= Layout & Modeling Conventions |
+  | **3x3 Architectural Grid**: Core `Payment Processing` sits at the center so surrounding modules connect inward with minimal crossings. |
+  | **Money Value Object**: Used as an attribute type (`: Money`) across financial entities rather than drawn with 13+ repetitive lines. |
+  | **Agent-Funded Payments**: `Payment` debits the initiating `User`'s `Wallet` (`Customer` or `Agent`), with optional `Customer` and `Agent` links. |
+endlegend
+@enduml
