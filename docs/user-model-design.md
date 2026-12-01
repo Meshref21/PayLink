@@ -67,14 +67,14 @@ wallet lookup).
 
 ## 5. Migration
 
-`V2__split_users_by_role.sql` (Flyway): create the 4 child tables (PK = FK to users.id);
-migrate existing rows by `role`; add the agent_code UK.
-
-Note on the entity-first convention: it still holds for *structure* (entity classes remain
-the source of truth and the app runs `ddl-auto=validate`), but this change is the justified
-exception — the data movement (INSERT INTO customers SELECT ... FROM users WHERE role=...)
-cannot be generated from entities, so `V2` is hand-written and must match the new entities
-exactly or `validate` fails at startup.
+**Superseded (team decision, 2026-12-01):** Flyway migrations were removed from this
+branch — schema migrations are implemented by another team member on another branch, so
+schema generation here returned to Hibernate (`ddl-auto=update` in the runtime config,
+`create-drop` in tests). The JOINED entity structure in §1 is unchanged and is the source
+of truth Hibernate generates from; the hand-written V1/V2 scripts and the two Flyway tests
+were deleted (commit 3fb18ff). If the migrations branch lands later, its scripts must
+produce the same structure §1 describes or runtime `validate` (reintroduced there) will
+fail — that cross-check is that branch's responsibility.
 
 ## 6. Testing (TDD)
 
