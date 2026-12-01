@@ -1,5 +1,6 @@
 package com.paylink.account;
 
+import com.paylink.dto.AgentRegisterRequest;
 import com.paylink.dto.LoginRequest;
 import com.paylink.dto.LoginResponse;
 import com.paylink.dto.RegisterRequest;
@@ -30,6 +31,20 @@ public class AuthController {
             request.fullName(), request.phoneNumber(), request.email(), request.password());
     return new RegisterResponse(
         user.getId(), user.getFullName(), user.getRole(), user.getVerificationLevel());
+  }
+
+  @PostMapping("/register/agent")
+  @ResponseStatus(HttpStatus.CREATED)
+  public RegisterResponse registerAgent(@RequestBody AgentRegisterRequest request) {
+    Agent agent =
+        authService.registerAgent(
+            request.fullName(),
+            request.phoneNumber(),
+            request.email(),
+            request.password(),
+            request.agentCode());
+    return new RegisterResponse(
+        agent.getId(), agent.getFullName(), agent.getRole(), agent.getVerificationLevel());
   }
 
   @PostMapping("/login")

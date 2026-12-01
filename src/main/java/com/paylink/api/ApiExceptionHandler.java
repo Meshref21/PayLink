@@ -1,6 +1,7 @@
 package com.paylink.api;
 
 import com.paylink.account.AccountAlreadyExistsException;
+import com.paylink.account.AgentCodeAlreadyExistsException;
 import com.paylink.account.InvalidCredentialsException;
 import com.paylink.wallet.InsufficientFundsException;
 import com.paylink.wallet.WalletNotFoundException;
@@ -24,7 +25,7 @@ public class ApiExceptionHandler {
     return status(HttpStatus.NOT_FOUND, e.getMessage());
   }
 
-  @ExceptionHandler(AccountAlreadyExistsException.class)
+  @ExceptionHandler({AccountAlreadyExistsException.class, AgentCodeAlreadyExistsException.class})
   public ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
     return status(HttpStatus.CONFLICT, e.getMessage());
   }

@@ -17,16 +17,19 @@ public class AuthService {
   private final PasswordEncoder passwordEncoder;
   private final JwtService jwtService;
   private final WalletService walletService;
+  private final AgentRepository agentRepository;
 
   public AuthService(
       UserRepository users,
       PasswordEncoder passwordEncoder,
       JwtService jwtService,
-      WalletService walletService) {
+      WalletService walletService,
+      AgentRepository agentRepository) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.jwtService = jwtService;
     this.walletService = walletService;
+    this.agentRepository = agentRepository;
   }
 
   /** Registers a customer with the basic verification level (FR-1). */
@@ -44,6 +47,28 @@ public class AuthService {
     user = users.save(user);
     walletService.createForUser(user.getId());
     return user;
+  }
+
+  /** Registers an agent (FR-17 onboarding) with their own wallet. */
+  @Transactional
+  public Agent registerAgent(
+      String fullName, String phoneNumber, String email, String rawPassword, String agentCode) {
+    if (users.existsByPhoneNumber(phoneNumber)) {
+      throw new AccountAlreadyExistsException(
+          "An account with phone number " + phoneNumber + " already exists");
+    }
+    if (agentRepository.existsByAgentCode(agentCode)) {
+      throw new AgentCodeAlreadyExistsException("Agent code " + agentCode + " already exists");
+    }
+    Agent agent = new Agent();
+    agent.setFullName(fullName);
+    agent.setPhoneNumber(phoneNumber);
+    agent.setEmail(email);
+    agent.setPasswordHash(passwordEncoder.encode(rawPassword));
+    agent.setAgentCode(agentCode);
+    agent = users.save(agent);
+    walletService.createForUser(agent.getId());
+    return agent;
   }
 
   /** Logs in any role with phone + password; returns a signed JWT (design §3). */

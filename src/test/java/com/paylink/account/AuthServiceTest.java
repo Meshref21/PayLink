@@ -33,6 +33,9 @@ class AuthServiceTest {
   @Mock
   private WalletService walletService;
 
+  @Mock
+  private AgentRepository agentRepository;
+
   @InjectMocks
   private AuthService authService;
 
@@ -98,5 +101,29 @@ class AuthServiceTest {
 
     assertThatThrownBy(() -> authService.login("0199999999", "whatever"))
         .isInstanceOf(InvalidCredentialsException.class);
+  }
+
+  @Test
+  void registerAgentCreatesAgentAndWallet() {
+    when(users.existsByPhoneNumber("0100000005")).thenReturn(false);
+    when(users.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(passwordEncoder.encode("secret123")).thenReturn("hashed");
+
+    Agent agent = authService.registerAgent("Shop", "0100000005", null, "secret123", "AG-9");
+
+    assertThat(agent.getRole()).isEqualTo(Role.AGENT);
+    assertThat(agent.getAgentCode()).isEqualTo("AG-9");
+    verify(walletService).createForUser(agent.getId());
+  }
+
+  @Test
+  void registerAgentRejectsDuplicateAgentCode() {
+    when(users.existsByPhoneNumber(any())).thenReturn(false);
+    when(agentRepository.existsByAgentCode("AG-1")).thenReturn(true);
+
+    assertThatThrownBy(
+            () -> authService.registerAgent("Shop", "0100000006", null, "secret123", "AG-1"))
+        .isInstanceOf(AgentCodeAlreadyExistsException.class);
+    verify(walletService, never()).createForUser(any());
   }
 }

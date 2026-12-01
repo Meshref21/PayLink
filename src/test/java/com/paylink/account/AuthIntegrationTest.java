@@ -60,4 +60,27 @@ class AuthIntegrationTest {
     mvc.perform(get("/wallet/balance").header("Authorization", "Bearer not-a-real-jwt"))
         .andExpect(status().isUnauthorized());
   }
+
+  @Test
+  void agentRegistrationEndsOwningWallet() throws Exception {
+    mvc.perform(
+            post("/auth/register/agent")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"fullName\":\"Kiosk\",\"phoneNumber\":\"0103334444\","
+                        + "\"email\":\"kiosk@mail.com\",\"password\":\"secret123\","
+                        + "\"agentCode\":\"AG-100\"}"))
+        .andExpect(status().isCreated());
+    String body =
+        mvc.perform(
+                post("/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"phoneNumber\":\"0103334444\",\"password\":\"secret123\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+    String token = com.jayway.jsonpath.JsonPath.read(body, "$.token");
+
+    mvc.perform(get("/wallet/balance").header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk());
+  }
 }
