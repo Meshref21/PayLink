@@ -28,7 +28,7 @@ class AuthServiceTest {
   private PasswordEncoder passwordEncoder;
 
   @Mock
-  private SessionStore sessions;
+  private JwtService jwtService;
 
   @Mock
   private WalletService walletService;
@@ -70,12 +70,12 @@ class AuthServiceTest {
     user.setPasswordHash("hashed");
     when(users.findByPhoneNumber("0100000000")).thenReturn(Optional.of(user));
     when(passwordEncoder.matches("secret123", "hashed")).thenReturn(true);
-    UUID token = UUID.randomUUID();
-    when(sessions.create(user.getId())).thenReturn(token);
+    when(jwtService.encode(user.getId(), user.getRole(), user.getVerificationLevel()))
+        .thenReturn("jwt-token");
 
     AuthService.LoginResult result = authService.login("0100000000", "secret123");
 
-    assertThat(result.token()).isEqualTo(token);
+    assertThat(result.token()).isEqualTo("jwt-token");
     assertThat(result.user().getId()).isEqualTo(user.getId());
   }
 
@@ -89,7 +89,7 @@ class AuthServiceTest {
 
     assertThatThrownBy(() -> authService.login("0100000000", "wrong"))
         .isInstanceOf(InvalidCredentialsException.class);
-    verify(sessions, never()).create(any());
+    verify(jwtService, never()).encode(any(), any(), any());
   }
 
   @Test

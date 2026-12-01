@@ -1,7 +1,6 @@
 package com.paylink.account;
 
 import com.paylink.wallet.WalletService;
-import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,17 +15,17 @@ public class AuthService {
 
   private final UserRepository users;
   private final PasswordEncoder passwordEncoder;
-  private final SessionStore sessions;
+  private final JwtService jwtService;
   private final WalletService walletService;
 
   public AuthService(
       UserRepository users,
       PasswordEncoder passwordEncoder,
-      SessionStore sessions,
+      JwtService jwtService,
       WalletService walletService) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
-    this.sessions = sessions;
+    this.jwtService = jwtService;
     this.walletService = walletService;
   }
 
@@ -50,7 +49,7 @@ public class AuthService {
     return user;
   }
 
-  /** Logs in any role with phone + password; returns a session token. */
+  /** Logs in any role with phone + password; returns a signed JWT (design §3). */
   @Transactional(readOnly = true)
   public LoginResult login(String phoneNumber, String rawPassword) {
     User user =
@@ -61,10 +60,10 @@ public class AuthService {
     if (!passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
       throw new InvalidCredentialsException("Unknown phone number or wrong password");
     }
-    UUID token = sessions.create(user.getId());
+    String token = jwtService.encode(user.getId(), user.getRole(), user.getVerificationLevel());
     return new LoginResult(token, user);
   }
 
-  /** Login outcome: the token to send on later requests plus the logged-in user. */
-  public record LoginResult(UUID token, User user) {}
+  /** Login outcome: the signed JWT plus the logged-in user. */
+  public record LoginResult(String token, User user) {}
 }
