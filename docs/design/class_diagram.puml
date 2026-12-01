@@ -602,5 +602,7 @@ legend right
   | **3x3 Architectural Grid**: Core `Payment Processing` sits at the center so surrounding modules connect inward with minimal crossings. |
   | **Money Value Object**: Used as an attribute type (`: Money`) across financial entities rather than drawn with 13+ repetitive lines. |
   | **Agent-Funded Payments**: `Payment` debits the initiating `User`'s `Wallet` (`Customer` or `Agent`), with optional `Customer` and `Agent` links. |
+  | **DB mapping**: JOINED inheritance — users + customers/agents/admins/support_employees; |
+  | role column retained for JWT claims; staff (Admin/Support) have no wallet row. |
 endlegend
 @enduml

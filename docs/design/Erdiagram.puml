@@ -55,6 +55,31 @@ package "Accounts and Wallet" #EFF6FF {
     * updated_at : TIMESTAMP
   }
 
+  entity "customers" as customers {
+    * user_id : UUID <<PK, FK>>
+    --
+    daily_limit_override : DECIMAL
+  }
+
+  entity "agents" as agents {
+    * user_id : UUID <<PK, FK>>
+    --
+    * agent_code : VARCHAR <<UK>>
+    * commission_rate : DECIMAL
+  }
+
+  entity "admins" as admins {
+    * user_id : UUID <<PK, FK>>
+    --
+    admin_level : VARCHAR
+  }
+
+  entity "support_employees" as support_employees {
+    * user_id : UUID <<PK, FK>>
+    --
+    department : VARCHAR
+  }
+
   entity "wallets" as wallets {
     * id : UUID <<PK>>
     --
@@ -388,7 +413,11 @@ commissions -[hidden]down-> audit_log
 ' INTRA-PACKAGE RELATIONSHIPS
 ' ==============================================================================
 
-users ||--|| wallets : "owns"
+users |o--o| wallets : "owns (CUSTOMER and AGENT only; staff have no wallet)"
+users ||--o{ customers : "role=CUSTOMER"
+users ||--o{ agents : "role=AGENT"
+users ||--o{ admins : "role=ADMIN"
+users ||--o{ support_employees : "role=SUPPORT"
 wallets ||--o{ holds : "reserves"
 wallets ||--o{ ledger_entries : "records"
 holds |o--o{ ledger_entries : "generates"

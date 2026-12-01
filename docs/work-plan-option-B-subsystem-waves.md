@@ -201,3 +201,5 @@ Never drop: state machine, idempotency, holds, hard cases 1–7, coverage gate, 
 - Every task = a GitHub issue. Daily 15-min sync. Blocked >1 h → ask the partner; a pair blocked >1 day → escalate at sync and swap a task with the other pair.
 - **TDD evidence** (10 pts): for ≥3 features, commits must show `test: failing test for X` → `feat: implement X` → `refactor: clean up X`. Each person contributes ≥1.
 - AI discipline: name the tool in commits where AI wrote >50%; log prompts honestly in `docs/prompt-log.md` — rejected answers earn marks.
+- **Every new endpoint gets its `@PreAuthorize` at creation time** — an endpoint without an
+  explicit access rule is a review finding (team decision, user-model design §4).
