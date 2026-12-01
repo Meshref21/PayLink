@@ -10,7 +10,7 @@ import lombok.Setter;
 /** An internal staff member who administers the platform and holds no wallet (§2). */
 @Entity
 @Table(name = "admins")
-@PrimaryKeyJoinColumn
+@PrimaryKeyJoinColumn(name = "user_id")
 @Getter
 @Setter
 public class Admin extends User {

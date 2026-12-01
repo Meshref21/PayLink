@@ -10,7 +10,7 @@ import lombok.Setter;
 /** An internal staff member handling customer support and holding no wallet (§2). */
 @Entity
 @Table(name = "support_employees")
-@PrimaryKeyJoinColumn
+@PrimaryKeyJoinColumn(name = "user_id")
 @Getter
 @Setter
 public class SupportEmployee extends User {

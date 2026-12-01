@@ -11,7 +11,7 @@ import lombok.Setter;
 /** A money-holding business user earning commission on collected payments (§2). */
 @Entity
 @Table(name = "agents")
-@PrimaryKeyJoinColumn
+@PrimaryKeyJoinColumn(name = "user_id")
 @Getter
 @Setter
 public class Agent extends User {

@@ -11,7 +11,7 @@ import lombok.Setter;
 /** A money-holding individual user with a per-customer daily limit override (§2). */
 @Entity
 @Table(name = "customers")
-@PrimaryKeyJoinColumn
+@PrimaryKeyJoinColumn(name = "user_id")
 @Getter
 @Setter
 public class Customer extends User {
