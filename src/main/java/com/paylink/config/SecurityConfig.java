@@ -1,16 +1,23 @@
 package com.paylink.config;
 
+import com.paylink.account.JwtService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Security filter chain. TRANSITIONAL STATE: everything is permitAll until Task 5
- * wires the JWT decoder and locks the routes down.
+ * Security filter chain: stateless resource-server validation of HS256 JWTs sent as
+ * {@code Authorization: Bearer} tokens. Routes are still {@code permitAll} for now; Task 5
+ * locks them down behind authentication.
  *
  * <p>Implements WebMvcConfigurer (all-default methods, no behavior change) so that
  * {@code @WebMvcTest} slices include this class: the slice's component scan only
@@ -26,7 +33,24 @@ public class SecurityConfig implements WebMvcConfigurer {
   SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.csrf(csrf -> csrf.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
     return http.build();
+  }
+
+  /**
+   * Decodes and validates incoming {@code Authorization: Bearer} tokens against the same
+   * HS256 secret the encoder uses. Built directly from the {@code jwt.secret} property —
+   * deliberately NOT via {@link JwtService}: {@code @WebMvcTest} slices load this config
+   * (WebMvcConfigurer marker) but not {@code @Service} beans, so a service dependency here
+   * would break the slice context.
+   */
+  @Bean
+  JwtDecoder jwtDecoder(@Value("${jwt.secret}") String base64Secret) {
+    byte[] secret = java.util.Base64.getDecoder().decode(base64Secret);
+    javax.crypto.SecretKey key = new javax.crypto.spec.SecretKeySpec(secret, "HmacSHA256");
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).build();
+    decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(JwtService.ISSUER));
+    return decoder;
   }
 }

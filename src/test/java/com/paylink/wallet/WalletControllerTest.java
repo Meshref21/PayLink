@@ -2,12 +2,12 @@ package com.paylink.wallet;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.paylink.account.SessionStore;
 import com.paylink.account.User;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -29,16 +29,11 @@ class WalletControllerTest {
   @MockitoBean
   private WalletService walletService;
 
-  @MockitoBean
-  private SessionStore sessions;
-
-  private UUID token;
   private UUID userId;
   private UUID walletId;
 
   @BeforeEach
   void setUp() {
-    token = UUID.randomUUID();
     userId = UUID.randomUUID();
     walletId = UUID.randomUUID();
   }
@@ -56,12 +51,11 @@ class WalletControllerTest {
 
   @Test
   void balanceReturnsAvailableAndHeldSeparately() throws Exception {
-    when(sessions.resolve(token)).thenReturn(userId);
     when(walletService.walletOfUser(userId)).thenReturn(walletFor(userId));
     when(walletService.getAvailableBalance(walletId)).thenReturn(new BigDecimal("647.50"));
     when(walletService.getHeldBalance(walletId)).thenReturn(new BigDecimal("352.50"));
 
-    mvc.perform(get("/wallet/balance").header("X-Auth-Token", token))
+    mvc.perform(get("/wallet/balance").with(jwt().jwt(j -> j.subject(userId.toString()))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(647.50))
         .andExpect(jsonPath("$.held").value(352.50))
@@ -69,16 +63,7 @@ class WalletControllerTest {
   }
 
   @Test
-  void unknownTokenIsUnauthorized() throws Exception {
-    when(sessions.resolve(token)).thenReturn(null);
-
-    mvc.perform(get("/wallet/balance").header("X-Auth-Token", token))
-        .andExpect(status().isUnauthorized());
-  }
-
-  @Test
   void topUpReturnsReferenceAndNewBalance() throws Exception {
-    when(sessions.resolve(token)).thenReturn(userId);
     when(walletService.walletOfUser(userId)).thenReturn(walletFor(userId));
     Wallet wallet = walletFor(userId);
     LedgerEntry entry = new LedgerEntry();
@@ -94,7 +79,7 @@ class WalletControllerTest {
 
     mvc.perform(
             post("/wallet/topup")
-                .header("X-Auth-Token", token)
+                .with(jwt().jwt(j -> j.subject(userId.toString())))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\": 500.00, \"source\": \"simulated card\"}"))
         .andExpect(status().isCreated())
@@ -105,14 +90,13 @@ class WalletControllerTest {
 
   @Test
   void topUpWithNonPositiveAmountIsRejected() throws Exception {
-    when(sessions.resolve(token)).thenReturn(userId);
     when(walletService.walletOfUser(userId)).thenReturn(walletFor(userId));
     when(walletService.topUp(any(), any(), any()))
         .thenThrow(new IllegalArgumentException("Amount must be positive, got 0"));
 
     mvc.perform(
             post("/wallet/topup")
-                .header("X-Auth-Token", token)
+                .with(jwt().jwt(j -> j.subject(userId.toString())))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\": 0, \"source\": \"card\"}"))
         .andExpect(status().isBadRequest())

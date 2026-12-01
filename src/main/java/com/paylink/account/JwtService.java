@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
 
-  static final String ISSUER = "paylink";
+  public static final String ISSUER = "paylink";
   static final long TTL_SECONDS = 24 * 3600;
 
   private final JwtEncoder encoder;

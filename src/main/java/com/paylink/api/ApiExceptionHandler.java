@@ -3,7 +3,6 @@ package com.paylink.api;
 import com.paylink.account.AccountAlreadyExistsException;
 import com.paylink.account.InvalidCredentialsException;
 import com.paylink.wallet.InsufficientFundsException;
-import com.paylink.wallet.InvalidSessionException;
 import com.paylink.wallet.WalletNotFoundException;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -17,11 +16,6 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(InvalidCredentialsException.class)
   public ResponseEntity<Map<String, String>> unauthorized(InvalidCredentialsException e) {
-    return status(HttpStatus.UNAUTHORIZED, e.getMessage());
-  }
-
-  @ExceptionHandler(InvalidSessionException.class)
-  public ResponseEntity<Map<String, String>> session(InvalidSessionException e) {
     return status(HttpStatus.UNAUTHORIZED, e.getMessage());
   }
 
