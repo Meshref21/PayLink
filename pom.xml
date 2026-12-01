@@ -77,17 +77,6 @@
       <scope>test</scope>
     </dependency>
 
-    <!-- Schema migrations: V1 baseline + hand-written data-movement scripts -->
-    <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-core</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-database-postgresql</artifactId>
-      <scope>runtime</scope>
-    </dependency>
-
     <!-- Security: filter chain + native JWT validation (design: docs/jwt-auth-design.md) -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
