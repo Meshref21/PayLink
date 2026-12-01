@@ -63,7 +63,7 @@ public class JwtService {
     return encoder.encode(params).getTokenValue();
   }
 
-  /** The signing key, exposed for tests and for the decoder bean in SecurityConfig. */
+  /** The signing key, exposed for tests only (SecurityConfig builds its own key from the property). */
   public SecretKey key() {
     return key;
   }

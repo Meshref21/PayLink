@@ -39,7 +39,7 @@ public class SecurityConfig implements WebMvcConfigurer {
                     .requestMatchers(
                         org.springframework.http.HttpMethod.POST, "/auth/register", "/auth/login")
                     .permitAll()
-                    .requestMatchers("/actuator/health")
+                    .requestMatchers(org.springframework.http.HttpMethod.GET, "/actuator/health")
                     .permitAll()
                     .anyRequest()
                     .authenticated())

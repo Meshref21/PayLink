@@ -51,4 +51,22 @@ class JwtServiceTest {
 
     assertThatThrownBy(() -> wrong.decode(token)).isInstanceOf(JwtException.class);
   }
+
+  @Test
+  void expiredTokenIsRejected() throws Exception {
+    var claims =
+        new com.nimbusds.jwt.JWTClaimsSet.Builder()
+            .issuer("paylink")
+            .subject(UUID.randomUUID().toString())
+            .issueTime(java.util.Date.from(Instant.now().minus(java.time.Duration.ofHours(2))))
+            .expirationTime(java.util.Date.from(Instant.now().minus(java.time.Duration.ofHours(1))))
+            .build();
+    var signed =
+        new com.nimbusds.jwt.SignedJWT(
+            new com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256), claims);
+    signed.sign(new com.nimbusds.jose.crypto.MACSigner(jwtService.key()));
+
+    assertThatThrownBy(() -> decoderWith(jwtService.key()).decode(signed.serialize()))
+        .isInstanceOf(JwtException.class);
+  }
 }
