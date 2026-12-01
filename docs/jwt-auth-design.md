@@ -71,3 +71,16 @@ in the same change.
 New dependencies (3, listed above) and one config key (`jwt.secret`) — approved with
 this design on 2026-12-01. No ERD change. Removes: `SessionStore`,
 `InvalidSessionException` (the previously approved in-memory placeholder).
+
+## 9. Amendment (2026-12-01, team decision): method-level role security
+
+Team decision after final review: add **`@PreAuthorize` role rules** on endpoints via
+`@EnableMethodSecurity` (chosen option A; identity remains `@AuthenticationPrincipal Jwt`).
+
+- New bean `JwtAuthenticationConverter`: reads the **`role`** claim (Spring's default
+  converter reads `scope`/`scp` only) with prefix `ROLE_` → `hasRole('CUSTOMER')` works.
+- `WalletController` endpoints: `@PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")`.
+- `SecurityConfig` gains `@EnableMethodSecurity`; the converter is wired into
+  `.oauth2ResourceServer(oauth2 -> oauth2.jwt(...))`.
+- Test impact: `jwt()` post-processors must grant `ROLE_CUSTOMER`; a new test proves
+  `ROLE_ADMIN` → 403.
