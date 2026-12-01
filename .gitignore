@@ -1,3 +1,5 @@
 .env
 .git
 target/
+.idea/
+.superpowers/
