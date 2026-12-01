@@ -36,10 +36,10 @@
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
 
-    <!-- Creates the DataSource (database connection) -->
+    <!-- JPA / Hibernate: entities, repositories, schema generation -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-jdbc</artifactId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
     </dependency>
 
     <!-- PostgreSQL driver -->
@@ -49,10 +49,31 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- BCrypt password hashing only (no full security filter chain yet) -->
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-crypto</artifactId>
+    </dependency>
+
+    <!-- Lombok: generates getters/setters at compile time (never @Data on entities) -->
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <optional>true</optional>
+    </dependency>
+
     <!-- Test support (JUnit, Spring Test) -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- In-memory DB for tests only: lets `mvn test` run without Postgres (CI).
+         Replaced by Testcontainers in plan task W1.7. -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -75,6 +96,21 @@
           <consoleOutput>true</consoleOutput>
           <!-- Only errors fail the build; style issues show as warnings -->
           <violationSeverity>error</violationSeverity>
+        </configuration>
+      </plugin>
+
+      <!-- Compiler with Lombok annotation processor -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <annotationProcessorPaths>
+            <path>
+              <groupId>org.projectlombok</groupId>
+              <artifactId>lombok</artifactId>
+              <version>${lombok.version}</version>
+            </path>
+          </annotationProcessorPaths>
         </configuration>
       </plugin>
     </plugins>
