@@ -83,4 +83,21 @@ class AuthIntegrationTest {
     mvc.perform(get("/wallet/balance").header("Authorization", "Bearer " + token))
         .andExpect(status().isOk());
   }
+
+  @Test
+  void staffLoginGetsForbiddenOnWalletEndpoints() throws Exception {
+    String body =
+        mvc.perform(
+                post("/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"phoneNumber\":\"01000000000\","
+                            + "\"password\":\"ChangeMe-Admin-2026\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+    String token = com.jayway.jsonpath.JsonPath.read(body, "$.token");
+
+    mvc.perform(get("/wallet/balance").header("Authorization", "Bearer " + token))
+        .andExpect(status().isForbidden());
+  }
 }
