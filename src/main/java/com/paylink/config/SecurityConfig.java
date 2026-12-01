@@ -16,8 +16,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * Security filter chain: stateless resource-server validation of HS256 JWTs sent as
- * {@code Authorization: Bearer} tokens. Routes are still {@code permitAll} for now; Task 5
- * locks them down behind authentication.
+ * {@code Authorization: Bearer} tokens. {@code POST /auth/register}, {@code POST /auth/login}
+ * and {@code GET /actuator/health} are {@code permitAll}; everything else requires a valid JWT.
  *
  * <p>Implements WebMvcConfigurer (all-default methods, no behavior change) so that
  * {@code @WebMvcTest} slices include this class: the slice's component scan only
@@ -33,7 +33,16 @@ public class SecurityConfig implements WebMvcConfigurer {
   SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.csrf(csrf -> csrf.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .authorizeHttpRequests(
+            auth ->
+                auth
+                    .requestMatchers(
+                        org.springframework.http.HttpMethod.POST, "/auth/register", "/auth/login")
+                    .permitAll()
+                    .requestMatchers("/actuator/health")
+                    .permitAll()
+                    .anyRequest()
+                    .authenticated())
         .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
     return http.build();
   }
