@@ -64,7 +64,7 @@ class AuthServiceTest {
 
   @Test
   void loginReturnsTokenForCorrectPassword() {
-    User user = new User();
+    User user = new Customer();
     user.setId(UUID.randomUUID());
     user.setPhoneNumber("0100000000");
     user.setPasswordHash("hashed");
@@ -81,7 +81,7 @@ class AuthServiceTest {
 
   @Test
   void loginRejectsWrongPasswordWithoutRevealingWhichFailed() {
-    User user = new User();
+    User user = new Customer();
     user.setPhoneNumber("0100000000");
     user.setPasswordHash("hashed");
     when(users.findByPhoneNumber("0100000000")).thenReturn(Optional.of(user));

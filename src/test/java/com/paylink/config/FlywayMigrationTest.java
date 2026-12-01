@@ -26,6 +26,6 @@ class FlywayMigrationTest {
             .locations("classpath:db/migration")
             .load();
     flyway.migrate();
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
   }
 }

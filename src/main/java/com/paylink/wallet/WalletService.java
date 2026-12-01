@@ -1,5 +1,6 @@
 package com.paylink.wallet;
 
+import com.paylink.account.User;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -41,4 +42,10 @@ public interface WalletService {
    * The payment module records fee income and commission separately.
    */
   void convertHold(UUID holdId);
+
+  /**
+   * Fails fast if the user is a staff role (ADMIN/SUPPORT): those accounts hold no
+   * wallet by design (docs/user-model-design.md §2).
+   */
+  void requireWalletOwner(User user);
 }

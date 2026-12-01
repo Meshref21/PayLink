@@ -7,6 +7,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Inheritance;
+import jakarta.persistence.InheritanceType;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -17,22 +19,26 @@ import lombok.Setter;
 
 /**
  * Any person using PayLink (ERD: users). The class diagram models Customer/Agent/
- * Admin/SupportEmployee as subclasses; in the database they share this single table
- * with a role discriminator (standard single-table inheritance trade-off). All roles
- * log in the same way (Phase-1 decision).
+ * Admin/SupportEmployee as subclasses; each role keeps role-specific fields in its
+ * own child table (JOINED inheritance) while all roles log in the same way
+ * (Phase-1 decision).
  *
  * <p>Getters/setters are Lombok-generated ({@code @Data} is deliberately not used on
  * entities: generated equals/hashCode/toString can trigger lazy loading).</p>
  */
 @Entity
 @Table(name = "users")
+@Inheritance(strategy = InheritanceType.JOINED)
 @Getter
 @Setter
-public class User {
+public abstract class User {
 
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
+
+  /** Lombok skips constructors when an explicit one exists; JPA needs this one. */
+  protected User() {}
 
   @Column(name = "full_name", nullable = false)
   private String fullName;

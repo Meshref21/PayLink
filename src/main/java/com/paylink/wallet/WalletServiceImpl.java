@@ -1,5 +1,7 @@
 package com.paylink.wallet;
 
+import com.paylink.account.Role;
+import com.paylink.account.User;
 import com.paylink.account.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -182,6 +184,14 @@ public class WalletServiceImpl implements WalletService {
     hold.setStatus(HoldStatus.CONVERTED);
     hold.setResolvedAt(Instant.now());
     holds.save(hold);
+  }
+
+  @Override
+  public void requireWalletOwner(User user) {
+    if (user.getRole() == Role.ADMIN || user.getRole() == Role.SUPPORT) {
+      throw new WalletNotPermittedException(
+          user.getRole() + " accounts hold no wallet by design (docs/user-model-design.md §2)");
+    }
   }
 
   private Wallet getWallet(UUID walletId) {

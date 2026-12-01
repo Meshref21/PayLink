@@ -7,6 +7,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.paylink.account.Admin;
+import com.paylink.account.Customer;
+import com.paylink.account.Role;
 import com.paylink.account.User;
 import com.paylink.account.UserRepository;
 import java.math.BigDecimal;
@@ -46,7 +49,7 @@ class WalletServiceTest {
   void setUp() {
     service = new WalletServiceImpl(wallets, ledger, holds, users);
     walletId = UUID.randomUUID();
-    user = new User();
+    user = new Customer();
     user.setId(UUID.randomUUID());
     wallet = new Wallet();
     wallet.setId(walletId);
@@ -250,5 +253,15 @@ class WalletServiceTest {
 
     assertThatThrownBy(() -> service.getAvailableBalance(walletId))
         .isInstanceOf(WalletNotFoundException.class);
+  }
+
+  @Test
+  void requireWalletOwnerRejectsStaffRoles() {
+    Admin admin = new Admin();
+    admin.setId(UUID.randomUUID());
+    admin.setRole(Role.ADMIN);
+
+    assertThatThrownBy(() -> service.requireWalletOwner(admin))
+        .isInstanceOf(com.paylink.wallet.WalletNotPermittedException.class);
   }
 }

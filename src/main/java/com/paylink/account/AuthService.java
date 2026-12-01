@@ -36,14 +36,11 @@ public class AuthService {
       throw new AccountAlreadyExistsException(
           "An account with phone number " + phoneNumber + " already exists");
     }
-    User user = new User();
+    Customer user = new Customer();
     user.setFullName(fullName);
     user.setPhoneNumber(phoneNumber);
     user.setEmail(email);
     user.setPasswordHash(passwordEncoder.encode(rawPassword));
-    user.setRole(Role.CUSTOMER);
-    user.setVerificationLevel(VerificationLevel.BASIC);
-    user.setStatus(AccountStatus.ACTIVE);
     user = users.save(user);
     walletService.createForUser(user.getId());
     return user;

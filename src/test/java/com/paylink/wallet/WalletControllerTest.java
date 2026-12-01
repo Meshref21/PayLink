@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.paylink.account.Customer;
 import com.paylink.account.User;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -39,7 +40,7 @@ class WalletControllerTest {
   }
 
   private Wallet walletFor(UUID ownerUserId) {
-    User owner = new User();
+    User owner = new Customer();
     owner.setId(ownerUserId);
     Wallet wallet = new Wallet();
     wallet.setId(walletId);
