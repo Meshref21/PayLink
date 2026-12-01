@@ -5,6 +5,7 @@ import com.paylink.dto.TopUpRequest;
 import com.paylink.dto.TopUpResponse;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ public class WalletController {
   }
 
   @GetMapping("/balance")
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
   public BalanceResponse balance(@AuthenticationPrincipal Jwt principal) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
     return new BalanceResponse(
@@ -40,6 +42,7 @@ public class WalletController {
 
   @PostMapping("/topup")
   @ResponseStatus(HttpStatus.CREATED)
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
   public TopUpResponse topUp(
       @AuthenticationPrincipal Jwt principal, @RequestBody TopUpRequest request) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));

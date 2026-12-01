@@ -55,7 +55,14 @@ class WalletControllerTest {
     when(walletService.getAvailableBalance(walletId)).thenReturn(new BigDecimal("647.50"));
     when(walletService.getHeldBalance(walletId)).thenReturn(new BigDecimal("352.50"));
 
-    mvc.perform(get("/wallet/balance").with(jwt().jwt(j -> j.subject(userId.toString()))))
+    mvc.perform(
+            get("/wallet/balance")
+                .with(
+                    jwt()
+                        .jwt(j -> j.subject(userId.toString()))
+                        .authorities(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_CUSTOMER"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(647.50))
         .andExpect(jsonPath("$.held").value(352.50))
@@ -79,7 +86,12 @@ class WalletControllerTest {
 
     mvc.perform(
             post("/wallet/topup")
-                .with(jwt().jwt(j -> j.subject(userId.toString())))
+                .with(
+                    jwt()
+                        .jwt(j -> j.subject(userId.toString()))
+                        .authorities(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\": 500.00, \"source\": \"simulated card\"}"))
         .andExpect(status().isCreated())
@@ -96,10 +108,30 @@ class WalletControllerTest {
 
     mvc.perform(
             post("/wallet/topup")
-                .with(jwt().jwt(j -> j.subject(userId.toString())))
+                .with(
+                    jwt()
+                        .jwt(j -> j.subject(userId.toString()))
+                        .authorities(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\": 0, \"source\": \"card\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").isNotEmpty());
+  }
+
+  @Test
+  void adminRoleIsForbiddenOnWalletEndpoints() throws Exception {
+    when(walletService.walletOfUser(userId)).thenReturn(walletFor(userId));
+
+    mvc.perform(
+            get("/wallet/balance")
+                .with(
+                    jwt()
+                        .jwt(j -> j.subject(userId.toString()))
+                        .authorities(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_ADMIN"))))
+        .andExpect(status().isForbidden());
   }
 }
