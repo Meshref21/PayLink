@@ -1,8 +1,7 @@
-
 package com.paylink;
 
 import java.math.BigDecimal;
-
+import java.util.function.Function;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -22,22 +21,21 @@ public class ConfigService {
     }
 
     public int getInt(String key) {
-        String value = get(key);
-        try {
-            return Integer.parseInt(value.trim());
-        } catch (NumberFormatException e) {
-            throw new IllegalStateException(
-                    "Configuration key " + key + " must be a whole number but was: " + value, e);
-        }
+        return parse(key, Integer::parseInt, "a whole number");
     }
 
     public BigDecimal getDecimal(String key) {
+        return parse(key, BigDecimal::new, "a decimal number");
+    }
+
+    private <T> T parse(String key, Function<String, T> parser, String expected) {
         String value = get(key);
         try {
-            return new BigDecimal(value.trim());
+            return parser.apply(value.trim());
         } catch (NumberFormatException e) {
             throw new IllegalStateException(
-                    "Configuration key " + key + " must be a decimal number but was: " + value, e);
+                    "Configuration key " + key + " must be " + expected
+                            + " but was: " + value, e);
         }
     }
 }
