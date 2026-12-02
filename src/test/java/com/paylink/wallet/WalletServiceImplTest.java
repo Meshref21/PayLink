@@ -14,6 +14,7 @@ import com.paylink.account.UserRepository;
 import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.exceptions.WalletNotFoundException;
 import com.paylink.exceptions.WalletNotPermittedException;
+import com.paylink.shared.money.Money;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -50,7 +51,7 @@ class WalletServiceImplTest {
         .thenReturn(new BigDecimal("25.25"));
 
     assertThat(walletService.getAvailableBalance(walletId))
-        .isEqualByComparingTo("100.25");
+        .isEqualTo(Money.egp("100.25"));
   }
 
   @Test
@@ -61,7 +62,7 @@ class WalletServiceImplTest {
         .thenAnswer(invocation -> invocation.getArgument(0));
 
     LedgerEntry saved =
-        walletService.topUp(walletId, new BigDecimal("50.00"), "cash");
+        walletService.topUp(walletId, Money.egp("50.00"), "cash");
 
     assertThat(saved.getWallet().getId()).isEqualTo(walletId);
     assertThat(saved.getEntryType()).isEqualTo(LedgerEntryType.TOP_UP);
@@ -74,10 +75,10 @@ class WalletServiceImplTest {
 
   @Test
   void topUpRejectsZeroOrNegativeAmount() {
-    assertThatThrownBy(() -> walletService.topUp(UUID.randomUUID(), BigDecimal.ZERO, "cash"))
+    assertThatThrownBy(() -> walletService.topUp(UUID.randomUUID(), Money.zeroEgp(), "cash"))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(
-            () -> walletService.topUp(UUID.randomUUID(), new BigDecimal("-1.00"), "cash"))
+            () -> walletService.topUp(UUID.randomUUID(), Money.egp("-1.00"), "cash"))
         .isInstanceOf(IllegalArgumentException.class);
 
     verify(wallets, never()).findById(any());
@@ -97,7 +98,7 @@ class WalletServiceImplTest {
     when(ledger.save(any(LedgerEntry.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
-    Hold hold = walletService.holdFunds(walletId, paymentId, new BigDecimal("30.00"));
+    Hold hold = walletService.holdFunds(walletId, paymentId, Money.egp("30.00"));
 
     assertThat(hold.getWallet()).isSameAs(wallet);
     assertThat(hold.getPaymentId()).isEqualTo(paymentId);
@@ -129,10 +130,23 @@ class WalletServiceImplTest {
     assertThatThrownBy(
             () ->
                 walletService.holdFunds(
-                    walletId, UUID.randomUUID(), new BigDecimal("20.01")))
+                    walletId, UUID.randomUUID(), Money.egp("20.01")))
         .isInstanceOf(InsufficientFundsException.class);
 
     verify(holds, never()).save(any(Hold.class));
+    verify(ledger, never()).save(any(LedgerEntry.class));
+  }
+
+  @Test
+  void rejectsAmountWithDifferentWalletCurrency() {
+    UUID walletId = UUID.randomUUID();
+    when(wallets.findById(walletId)).thenReturn(Optional.of(wallet(walletId)));
+
+    assertThatThrownBy(
+            () -> walletService.topUp(walletId, Money.of("10.00", "USD"), "cash"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("does not match amount currency");
+
     verify(ledger, never()).save(any(LedgerEntry.class));
   }
 

@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.paylink.config.SecurityConfig;
+import com.paylink.shared.money.Money;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,8 +51,8 @@ class WalletControllerTest {
   @Test
   void customerCanGetBalance() throws Exception {
     when(walletService.walletOfUser(userId)).thenReturn(wallet);
-    when(walletService.getAvailableBalance(walletId)).thenReturn(new BigDecimal("80.00"));
-    when(walletService.getHeldBalance(walletId)).thenReturn(new BigDecimal("20.00"));
+    when(walletService.getAvailableBalance(walletId)).thenReturn(Money.egp("80.00"));
+    when(walletService.getHeldBalance(walletId)).thenReturn(Money.egp("20.00"));
 
     mvc.perform(
             get("/wallet/balance")
@@ -71,8 +72,8 @@ class WalletControllerTest {
     entry.setReferenceCode("LE-test-reference");
     entry.setAmount(new BigDecimal("15.00"));
     when(walletService.walletOfUser(userId)).thenReturn(wallet);
-    when(walletService.topUp(walletId, new BigDecimal("15.00"), "cash")).thenReturn(entry);
-    when(walletService.getAvailableBalance(walletId)).thenReturn(new BigDecimal("95.00"));
+    when(walletService.topUp(walletId, Money.egp("15.00"), "cash")).thenReturn(entry);
+    when(walletService.getAvailableBalance(walletId)).thenReturn(Money.egp("95.00"));
 
     mvc.perform(
             post("/wallet/topup")
@@ -87,7 +88,7 @@ class WalletControllerTest {
         .andExpect(jsonPath("$.amount").value(15.0))
         .andExpect(jsonPath("$.newBalance").value(95.0));
 
-    verify(walletService).topUp(walletId, new BigDecimal("15.00"), "cash");
+    verify(walletService).topUp(walletId, Money.egp("15.00"), "cash");
   }
 
   @Test

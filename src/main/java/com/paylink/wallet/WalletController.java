@@ -3,6 +3,7 @@ package com.paylink.wallet;
 import com.paylink.dto.BalanceResponse;
 import com.paylink.dto.TopUpRequest;
 import com.paylink.dto.TopUpResponse;
+import com.paylink.shared.money.Money;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,8 +36,8 @@ public class WalletController {
   public BalanceResponse balance(@AuthenticationPrincipal Jwt principal) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
     return new BalanceResponse(
-        walletService.getAvailableBalance(wallet.getId()),
-        walletService.getHeldBalance(wallet.getId()),
+        walletService.getAvailableBalance(wallet.getId()).amount(),
+        walletService.getHeldBalance(wallet.getId()).amount(),
         wallet.getCurrency());
   }
 
@@ -46,11 +47,12 @@ public class WalletController {
   public TopUpResponse topUp(
       @AuthenticationPrincipal Jwt principal, @RequestBody TopUpRequest request) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
-    LedgerEntry entry = walletService.topUp(wallet.getId(), request.amount(), request.source());
+    Money amount = Money.of(request.amount(), wallet.getCurrency());
+    LedgerEntry entry = walletService.topUp(wallet.getId(), amount, request.source());
     return new TopUpResponse(
         entry.getReferenceCode(),
         entry.getAmount(),
-        walletService.getAvailableBalance(wallet.getId()));
+        walletService.getAvailableBalance(wallet.getId()).amount());
   }
 
   private UUID userIdFrom(Jwt principal) {

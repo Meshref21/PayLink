@@ -2,8 +2,7 @@ package com.paylink.wallet;
 
 import com.paylink.account.User;
 import com.paylink.exceptions.InsufficientFundsException;
-
-import java.math.BigDecimal;
+import com.paylink.shared.money.Money;
 import java.util.UUID;
 
 /**
@@ -22,19 +21,19 @@ public interface WalletService {
   Wallet walletOfUser(UUID userId);
 
   /** Credits the wallet's available balance (FR-4) and writes the ledger entry. */
-  LedgerEntry topUp(UUID walletId, BigDecimal amount, String source);
+  LedgerEntry topUp(UUID walletId, Money amount, String source);
 
   /** Spendable balance: AVAILABLE credits minus AVAILABLE debits (FR-3). */
-  BigDecimal getAvailableBalance(UUID walletId);
+  Money getAvailableBalance(UUID walletId);
 
   /** Reserved balance: HELD credits minus HELD debits (FR-3). */
-  BigDecimal getHeldBalance(UUID walletId);
+  Money getHeldBalance(UUID walletId);
 
   /**
    * Moves amount from available to held for an in-flight payment (FR-12). Throws
    * {@link InsufficientFundsException} if the available balance is too low.
    */
-  Hold holdFunds(UUID walletId, UUID paymentId, BigDecimal amount);
+  Hold holdFunds(UUID walletId, UUID paymentId, Money amount);
 
   /** Returns held money to available because the payment failed (FR-12). */
   void releaseHold(UUID holdId);
