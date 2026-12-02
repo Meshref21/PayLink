@@ -1,0 +1,59 @@
+package com.paylink.wallet;
+
+import com.paylink.dto.BalanceResponse;
+import com.paylink.dto.TopUpRequest;
+import com.paylink.dto.TopUpResponse;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Wallet endpoints for the logged-in user (FR-3, FR-4). Authentication is a signed
+ * JWT from /auth/login sent as the {@code Authorization: Bearer} header; the resource
+ * server validates it and binds the principal here.
+ */
+@RestController
+@RequestMapping("/wallet")
+public class WalletController {
+
+  private final WalletService walletService;
+
+  public WalletController(WalletService walletService) {
+    this.walletService = walletService;
+  }
+
+  @GetMapping("/balance")
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
+  public BalanceResponse balance(@AuthenticationPrincipal Jwt principal) {
+    Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
+    return new BalanceResponse(
+        walletService.getAvailableBalance(wallet.getId()),
+        walletService.getHeldBalance(wallet.getId()),
+        wallet.getCurrency());
+  }
+
+  @PostMapping("/topup")
+  @ResponseStatus(HttpStatus.CREATED)
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
+  public TopUpResponse topUp(
+      @AuthenticationPrincipal Jwt principal, @RequestBody TopUpRequest request) {
+    Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
+    LedgerEntry entry = walletService.topUp(wallet.getId(), request.amount(), request.source());
+    return new TopUpResponse(
+        entry.getReferenceCode(),
+        entry.getAmount(),
+        walletService.getAvailableBalance(wallet.getId()));
+  }
+
+  private UUID userIdFrom(Jwt principal) {
+    return UUID.fromString(principal.getSubject());
+  }
+}
