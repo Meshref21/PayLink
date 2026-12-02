@@ -51,6 +51,39 @@ class AuthIntegrationTest {
   }
 
   @Test
+  void duplicatePhoneRegistrationReturnsConflictWithClearError() throws Exception {
+    String request =
+        "{\"fullName\":\"Sara\",\"phoneNumber\":\"0101112233\","
+            + "\"email\":\"sara-duplicate@mail.com\",\"password\":\"secret123\"}";
+
+    mvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content(request))
+        .andExpect(status().isCreated());
+
+    mvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content(request))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value(
+            "An account with phone number 0101112233 already exists"));
+  }
+
+  @Test
+  void wrongPasswordLoginReturnsUnauthorizedWithClearError() throws Exception {
+    mvc.perform(
+            post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"fullName\":\"Sara\",\"phoneNumber\":\"0101112244\","
+                        + "\"email\":\"sara-login@mail.com\",\"password\":\"secret123\"}"))
+        .andExpect(status().isCreated());
+
+    mvc.perform(
+            post("/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"phoneNumber\":\"0101112244\",\"password\":\"wrong-password\"}"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error").value("Unknown phone number or wrong password"));
+  }
+
+  @Test
   void missingTokenIsUnauthorized() throws Exception {
     mvc.perform(get("/wallet/balance")).andExpect(status().isUnauthorized());
   }
