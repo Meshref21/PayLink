@@ -1,0 +1,35 @@
+package com.paylink;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.junit.jupiter.Container;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+
+@SpringBootTest
+@Testcontainers
+class ConfigServiceTest {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
+
+    @Autowired
+    ConfigService configService;
+
+    @Test
+    void readsSeededDailyLimit() {
+        assertEquals("5000.00", configService.get("limit.daily.basic"));
+    }
+
+    @Test
+    void missingKeyFailsWithClearError() {
+        assertThrows(IllegalStateException.class,
+                () -> configService.get("does.not.exist"));
+    }
+}
