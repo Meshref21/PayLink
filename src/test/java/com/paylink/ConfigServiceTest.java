@@ -9,6 +9,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.junit.jupiter.Container;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import java.math.BigDecimal;
 
 
 @SpringBootTest
@@ -32,4 +33,23 @@ class ConfigServiceTest {
         assertThrows(IllegalStateException.class,
                 () -> configService.get("does.not.exist"));
     }
+
+    ///////////////////////////////
+    //Tests for getInt and getDecimal
+    @Test
+    void readsIntegerSetting() {
+        assertEquals(5, configService.getInt("velocity.max_payments"));
+    }
+
+    @Test
+    void readsDecimalSetting() {
+        assertEquals(new BigDecimal("0.015"), configService.getDecimal("fee.percentage.rate"));
+    }
+
+    @Test
+    void nonNumericValueFailsWithClearError() {
+        assertThrows(IllegalStateException.class,
+                () -> configService.getInt("promotion.biller_code"));
+    }
+    ///////////////////////////////
 }
