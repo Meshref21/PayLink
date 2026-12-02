@@ -1,0 +1,53 @@
+package com.paylink.wallet;
+
+import com.paylink.account.User;
+import com.paylink.exceptions.InsufficientFundsException;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+/**
+ * Public interface of the Accounts &amp; Wallet module. Everything outside this
+ * package (payment processing, controllers) depends only on this interface.
+ *
+ * <p>All money amounts are exact decimals (EGP, 2 fraction digits). Balances are
+ * always computed from ledger entries, never stored (FR-5).</p>
+ */
+public interface WalletService {
+
+  /** Creates the wallet for a new user (users ||--|| wallets in the ERD). */
+  Wallet createForUser(UUID userId);
+
+  /** The wallet of a logged-in user; fails if registration did not create one. */
+  Wallet walletOfUser(UUID userId);
+
+  /** Credits the wallet's available balance (FR-4) and writes the ledger entry. */
+  LedgerEntry topUp(UUID walletId, BigDecimal amount, String source);
+
+  /** Spendable balance: AVAILABLE credits minus AVAILABLE debits (FR-3). */
+  BigDecimal getAvailableBalance(UUID walletId);
+
+  /** Reserved balance: HELD credits minus HELD debits (FR-3). */
+  BigDecimal getHeldBalance(UUID walletId);
+
+  /**
+   * Moves amount from available to held for an in-flight payment (FR-12). Throws
+   * {@link InsufficientFundsException} if the available balance is too low.
+   */
+  Hold holdFunds(UUID walletId, UUID paymentId, BigDecimal amount);
+
+  /** Returns held money to available because the payment failed (FR-12). */
+  void releaseHold(UUID holdId);
+
+  /**
+   * Completes a hold: the held money leaves the wallet to the biller (final charge).
+   * The payment module records fee income and commission separately.
+   */
+  void convertHold(UUID holdId);
+
+  /**
+   * Fails fast if the user is a staff role (ADMIN/SUPPORT): those accounts hold no
+   * wallet by design (docs/user-model-design.md §2).
+   */
+  void requireWalletOwner(User user);
+}
