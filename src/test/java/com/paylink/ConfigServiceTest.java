@@ -6,6 +6,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
+import com.paylink.shared.money.Money;
+
 import org.testcontainers.junit.jupiter.Container;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -52,4 +55,15 @@ class ConfigServiceTest {
                 () -> configService.getInt("promotion.biller_code"));
     }
     ///////////////////////////////
+
+    @Test
+    void readsMoneySetting() {
+        assertEquals(Money.egp("5000.00"), configService.getMoney("limit.daily.basic"));
+    }
+
+    @Test
+    void nonNumericMoneySettingFailsWithClearError() {
+        assertThrows(IllegalStateException.class,
+                () -> configService.getMoney("promotion.biller_code"));
+    }
 }
