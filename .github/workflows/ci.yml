@@ -29,6 +29,7 @@ jobs:
       DB_URL: jdbc:postgresql://localhost:5432/paylink
       DB_USER: ci_user
       DB_PASSWORD: ci_password
+      JWT_SECRET: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 
     steps:
       - name: Checkout code
