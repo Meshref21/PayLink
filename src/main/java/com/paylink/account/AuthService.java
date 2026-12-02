@@ -38,10 +38,7 @@ public class AuthService {
   /** Registers a customer with the basic verification level (FR-1). */
   @Transactional
   public User register(String fullName, String phoneNumber, String email, String rawPassword) {
-    if (users.existsByPhoneNumber(phoneNumber)) {
-      throw new AccountAlreadyExistsException(
-          "An account with phone number " + phoneNumber + " already exists");
-    }
+    ensureUniqueAccount(phoneNumber, email);
     Customer user = new Customer();
     user.setFullName(fullName);
     user.setPhoneNumber(phoneNumber);
@@ -56,10 +53,7 @@ public class AuthService {
   @Transactional
   public Agent registerAgent(
       String fullName, String phoneNumber, String email, String rawPassword, String agentCode) {
-    if (users.existsByPhoneNumber(phoneNumber)) {
-      throw new AccountAlreadyExistsException(
-          "An account with phone number " + phoneNumber + " already exists");
-    }
+    ensureUniqueAccount(phoneNumber, email);
     if (agentRepository.existsByAgentCode(agentCode)) {
       throw new AgentCodeAlreadyExistsException("Agent code " + agentCode + " already exists");
     }
@@ -87,6 +81,16 @@ public class AuthService {
     }
     String token = jwtService.encode(user.getId(), user.getRole(), user.getVerificationLevel());
     return new LoginResult(token, user);
+  }
+
+  private void ensureUniqueAccount(String phoneNumber, String email) {
+    if (users.existsByPhoneNumber(phoneNumber)) {
+      throw new AccountAlreadyExistsException(
+          "An account with phone number " + phoneNumber + " already exists");
+    }
+    if (email != null && users.existsByEmail(email)) {
+      throw new AccountAlreadyExistsException("An account with email " + email + " already exists");
+    }
   }
 
   /** Login outcome: the signed JWT plus the logged-in user. */
