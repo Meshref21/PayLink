@@ -3,10 +3,9 @@ package com.paylink.wallet;
 import com.paylink.account.Role;
 import com.paylink.account.User;
 import com.paylink.account.UserRepository;
-import java.math.BigDecimal;
+import com.paylink.shared.money.Money;
 import java.time.Instant;
 import java.util.UUID;
-
 import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.exceptions.WalletNotFoundException;
 import com.paylink.exceptions.WalletNotPermittedException;
@@ -68,9 +67,10 @@ public class WalletServiceImpl implements WalletService {
 
   @Override
   @Transactional
-  public LedgerEntry topUp(UUID walletId, BigDecimal amount, String source) {
+  public LedgerEntry topUp(UUID walletId, Money amount, String source) {
     requirePositive(amount);
     Wallet wallet = getWallet(walletId);
+    requireWalletCurrency(wallet, amount);
     LedgerEntry entry =
         newEntry(
             wallet,
@@ -86,33 +86,34 @@ public class WalletServiceImpl implements WalletService {
 
   @Override
   @Transactional(readOnly = true)
-  public BigDecimal getAvailableBalance(UUID walletId) {
-    getWallet(walletId);
-    return balanceOf(walletId, BalanceBucket.AVAILABLE);
+  public Money getAvailableBalance(UUID walletId) {
+    Wallet wallet = getWallet(walletId);
+    return balanceOf(wallet, BalanceBucket.AVAILABLE);
   }
 
   @Override
   @Transactional(readOnly = true)
-  public BigDecimal getHeldBalance(UUID walletId) {
-    getWallet(walletId);
-    return balanceOf(walletId, BalanceBucket.HELD);
+  public Money getHeldBalance(UUID walletId) {
+    Wallet wallet = getWallet(walletId);
+    return balanceOf(wallet, BalanceBucket.HELD);
   }
 
   @Override
   @Transactional
-  public Hold holdFunds(UUID walletId, UUID paymentId, BigDecimal amount) {
+  public Hold holdFunds(UUID walletId, UUID paymentId, Money amount) {
     requirePositive(amount);
     Wallet wallet = getWallet(walletId);
-    BigDecimal available = balanceOf(wallet.getId(), BalanceBucket.AVAILABLE);
-    if (available.compareTo(amount) < 0) {
+    requireWalletCurrency(wallet, amount);
+    Money available = balanceOf(wallet, BalanceBucket.AVAILABLE);
+    if (!available.isGreaterThanOrEqual(amount)) {
       throw new InsufficientFundsException(
           "Available balance " + available + " is less than requested hold " + amount);
     }
     Hold hold = new Hold();
     hold.setWallet(wallet);
     hold.setPaymentId(paymentId);
-    hold.setAmount(amount);
-    hold.setCurrency(wallet.getCurrency());
+    hold.setAmount(amount.amount());
+    hold.setCurrency(amount.currency());
     hold.setStatus(HoldStatus.ACTIVE);
     // Placeholder policy until the team decides: holds stay valid for 1 hour.
     hold.setExpiresAt(Instant.now().plus(java.time.Duration.ofHours(1)));
@@ -153,7 +154,7 @@ public class WalletServiceImpl implements WalletService {
             LedgerEntryType.HOLD_RELEASED,
             BalanceBucket.HELD,
             EntryDirection.DEBIT,
-            hold.getAmount(),
+            holdMoney(hold),
             "Hold released for payment " + hold.getPaymentId()));
     ledger.save(
         newEntry(
@@ -163,7 +164,7 @@ public class WalletServiceImpl implements WalletService {
             LedgerEntryType.HOLD_RELEASED,
             BalanceBucket.AVAILABLE,
             EntryDirection.CREDIT,
-            hold.getAmount(),
+            holdMoney(hold),
             "Hold released for payment " + hold.getPaymentId()));
     hold.setStatus(HoldStatus.RELEASED);
     hold.setResolvedAt(Instant.now());
@@ -183,7 +184,7 @@ public class WalletServiceImpl implements WalletService {
             LedgerEntryType.HOLD_CONVERTED,
             BalanceBucket.HELD,
             EntryDirection.DEBIT,
-            hold.getAmount(),
+            holdMoney(hold),
             "Hold converted to final charge for payment " + hold.getPaymentId()));
     hold.setStatus(HoldStatus.CONVERTED);
     hold.setResolvedAt(Instant.now());
@@ -204,10 +205,17 @@ public class WalletServiceImpl implements WalletService {
         .orElseThrow(() -> new WalletNotFoundException("Wallet " + walletId + " not found"));
   }
 
-  private BigDecimal balanceOf(UUID walletId, BalanceBucket bucket) {
-    BigDecimal credits = ledger.sumAmount(walletId, bucket, EntryDirection.CREDIT);
-    BigDecimal debits = ledger.sumAmount(walletId, bucket, EntryDirection.DEBIT);
+  private Money balanceOf(Wallet wallet, BalanceBucket bucket) {
+    UUID walletId = wallet.getId();
+    Money credits =
+        Money.of(ledger.sumAmount(walletId, bucket, EntryDirection.CREDIT), wallet.getCurrency());
+    Money debits =
+        Money.of(ledger.sumAmount(walletId, bucket, EntryDirection.DEBIT), wallet.getCurrency());
     return credits.subtract(debits);
+  }
+
+  private Money holdMoney(Hold hold) {
+    return Money.of(hold.getAmount(), hold.getCurrency());
   }
 
   private Hold requireActiveHold(UUID holdId) {
@@ -222,9 +230,17 @@ public class WalletServiceImpl implements WalletService {
     return hold;
   }
 
-  private void requirePositive(BigDecimal amount) {
-    if (amount == null || amount.signum() <= 0) {
+  private void requirePositive(Money amount) {
+    if (amount == null || !amount.isPositive()) {
       throw new IllegalArgumentException("Amount must be positive, got " + amount);
+    }
+  }
+
+  private void requireWalletCurrency(Wallet wallet, Money amount) {
+    if (!wallet.getCurrency().equals(amount.currency())) {
+      throw new IllegalArgumentException(
+          "Wallet currency " + wallet.getCurrency() + " does not match amount currency "
+              + amount.currency());
     }
   }
 
@@ -235,7 +251,7 @@ public class WalletServiceImpl implements WalletService {
       LedgerEntryType type,
       BalanceBucket bucket,
       EntryDirection direction,
-      BigDecimal amount,
+      Money amount,
       String description) {
     LedgerEntry entry = new LedgerEntry();
     entry.setWallet(wallet);
@@ -244,8 +260,8 @@ public class WalletServiceImpl implements WalletService {
     entry.setEntryType(type);
     entry.setBalanceBucket(bucket);
     entry.setDirection(direction);
-    entry.setAmount(amount);
-    entry.setCurrency(wallet.getCurrency());
+    entry.setAmount(amount.amount());
+    entry.setCurrency(amount.currency());
     entry.setReferenceCode("LE-" + UUID.randomUUID());
     entry.setDescription(description);
     return entry;
