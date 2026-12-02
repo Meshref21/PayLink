@@ -22,10 +22,22 @@ public class ConfigService {
     }
 
     public int getInt(String key) {
-        return 0;
+        String value = get(key);
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                    "Configuration key " + key + " must be a whole number but was: " + value, e);
+        }
     }
 
     public BigDecimal getDecimal(String key) {
-        return null;
+        String value = get(key);
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                    "Configuration key " + key + " must be a decimal number but was: " + value, e);
+        }
     }
 }
