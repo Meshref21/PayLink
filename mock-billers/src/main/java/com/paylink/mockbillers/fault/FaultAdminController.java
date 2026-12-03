@@ -17,12 +17,20 @@ public class FaultAdminController {
     }
 
     @GetMapping("/{biller}")
-    public Object getFault(@PathVariable String biller) {
-        return null;
+    public FaultResponse getFault(@PathVariable String biller) {
+        return new FaultResponse(injector.getMode(biller));
     }
 
     @PutMapping("/{biller}")
-    public Object setFault(@PathVariable String biller, @RequestBody Object body) {
-        return null;
+    public FaultResponse setFault(@PathVariable String biller,
+            @RequestBody FaultRequest request) {
+        injector.setMode(biller, request.mode());
+        return new FaultResponse(request.mode());
+    }
+
+    public record FaultRequest(FaultMode mode) {
+    }
+
+    public record FaultResponse(FaultMode mode) {
     }
 }
