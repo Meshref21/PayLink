@@ -1,6 +1,6 @@
 package com.paylink.fees;
 
-import com.paylink.config.ConfigService;
+import com.paylink.ConfigService;
 import com.paylink.shared.money.Money;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
