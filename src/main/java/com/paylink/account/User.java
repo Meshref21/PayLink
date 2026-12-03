@@ -83,4 +83,8 @@ public abstract class User {
   void onUpdate() {
     updatedAt = Instant.now();
   }
+
+    /** Response of POST /auth/register. Never exposes the password hash. */
+    public static record RegisterResponse(
+        UUID id, String fullName, Role role, VerificationLevel verificationLevel) {}
 }

@@ -1,10 +1,5 @@
 package com.paylink.account;
 
-import com.paylink.dto.AgentRegisterRequest;
-import com.paylink.dto.LoginRequest;
-import com.paylink.dto.LoginResponse;
-import com.paylink.dto.RegisterRequest;
-import com.paylink.dto.RegisterResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,17 +20,17 @@ public class AuthController {
 
   @PostMapping("/register")
   @ResponseStatus(HttpStatus.CREATED)
-  public RegisterResponse register(@RequestBody RegisterRequest request) {
+  public User.RegisterResponse register(@RequestBody UserRepository.RegisterRequest request) {
     User user =
         authService.register(
             request.fullName(), request.phoneNumber(), request.email(), request.password());
-    return new RegisterResponse(
+    return new User.RegisterResponse(
         user.getId(), user.getFullName(), user.getRole(), user.getVerificationLevel());
   }
 
   @PostMapping("/register/agent")
   @ResponseStatus(HttpStatus.CREATED)
-  public RegisterResponse registerAgent(@RequestBody AgentRegisterRequest request) {
+  public User.RegisterResponse registerAgent(@RequestBody VerificationLevel.AgentRegisterRequest request) {
     Agent agent =
         authService.registerAgent(
             request.fullName(),
@@ -43,14 +38,14 @@ public class AuthController {
             request.email(),
             request.password(),
             request.agentCode());
-    return new RegisterResponse(
+    return new User.RegisterResponse(
         agent.getId(), agent.getFullName(), agent.getRole(), agent.getVerificationLevel());
   }
 
   @PostMapping("/login")
-  public LoginResponse login(@RequestBody LoginRequest request) {
+  public VerificationLevel.LoginResponse login(@RequestBody UserRepository.LoginRequest request) {
     AuthService.LoginResult result = authService.login(request.phoneNumber(), request.password());
-    return new LoginResponse(
+    return new VerificationLevel.LoginResponse(
         result.token(),
         result.user().getId(),
         result.user().getRole(),
