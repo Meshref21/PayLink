@@ -30,5 +30,14 @@ services:
       db:
         condition: service_healthy   # wait until the DB is ready
 
+  mock-billers:
+    build: ./mock-billers
+    ports:
+      - "8082:8081"
+    expose:
+      - "8081"
+    environment:
+      MOCKBILLERS_FAULTS_DEFAULT_MODE: HEALTHY
+
 volumes:
   pgdata:
