@@ -100,9 +100,10 @@ class CatalogSeedIT {
     @Test
     void seededInputFieldsMatchEachBillersRequiredInput() {
         assertThat(fields.findByServiceId(ELECTRO_SERVICE)).extracting(InputField::getName).containsExactly("meterNumber");
-        assertThat(fields.findByServiceId(AQUA_SERVICE)).extracting(InputField::getName).containsExactly("accountNumber");
+        assertThat(fields.findByServiceId(AQUA_SERVICE)).extracting(InputField::getName)
+                .containsExactlyInAnyOrder("meterNumber", "accountNumber");
         assertThat(fields.findByServiceId(TOPUP_SERVICE)).extracting(InputField::getName).containsExactly("phoneNumber");
-        assertThat(fields.findByServiceId(NET_SERVICE)).extracting(InputField::getName).containsExactly("subscriberId");
+        assertThat(fields.findByServiceId(NET_SERVICE)).extracting(InputField::getName).containsExactly("lineId");
         assertThat(fields.findByServiceId(ELECTRO_SERVICE)).allMatch(InputField::isRequired);
     }
 

@@ -19,5 +19,6 @@ public class Biller {
     public String getCode() { return code; }
     public boolean isActive() { return active; }
     public void setName(String name) { this.name = name; }
+    public void setCode(String code) { this.code = code; }
     public void setActive(boolean active) { this.active = active; }
 }
