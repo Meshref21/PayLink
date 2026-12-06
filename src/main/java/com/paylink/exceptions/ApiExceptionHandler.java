@@ -30,7 +30,8 @@ public class ApiExceptionHandler {
     AccountAlreadyExistsException.class,
     AgentCodeAlreadyExistsException.class,
     DuplicateBillerCodeException.class,
-    IllegalPaymentTransitionException.class
+    IllegalPaymentTransitionException.class,
+    IdempotencyConflictException.class
   })
   public ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
     return status(HttpStatus.CONFLICT, e.getMessage());

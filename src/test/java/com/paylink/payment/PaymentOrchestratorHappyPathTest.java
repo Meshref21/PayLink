@@ -26,6 +26,7 @@ import com.paylink.catalog.Biller;
 import com.paylink.catalog.BillerCatalogService;
 import com.paylink.catalog.BillerService;
 import com.paylink.catalog.InputField;
+import com.paylink.exceptions.IdempotencyConflictException;
 import com.paylink.fees.FeeService;
 import com.paylink.payment.dto.BillInquiryRequest;
 import com.paylink.payment.dto.BillInquiryResponse;
@@ -65,6 +66,8 @@ class PaymentOrchestratorHappyPathTest {
     private final PaymentStatusTransitionRepository transitions =
             mock(PaymentStatusTransitionRepository.class);
     private final BillInquiryRepository inquiries = mock(BillInquiryRepository.class);
+    private final IdempotencyRecordRepository idempotencyRecords =
+            mock(IdempotencyRecordRepository.class);
     private final AuditRecorder auditRecorder = mock(AuditRecorder.class);
     private final BillerAdapter adapter = mock(BillerAdapter.class);
     private final Clock clock = Clock.fixed(
@@ -95,8 +98,8 @@ class PaymentOrchestratorHappyPathTest {
         TransactionTemplate txTemplate = new TransactionTemplate(noopTxManager);
         orchestrator = new PaymentOrchestrator(
                 catalog, factory, users, walletService, feeService, configService,
-                payments, transitions, inquiries, auditRecorder, txTemplate,
-                new ObjectMapper(), clock);
+                payments, transitions, inquiries, idempotencyRecords, auditRecorder,
+                txTemplate, new ObjectMapper(), clock);
 
         userId = UUID.randomUUID();
         customer = new Customer();
@@ -240,5 +243,108 @@ class PaymentOrchestratorHappyPathTest {
 
         verify(adapter, never()).inquire(any());
         verify(walletService, never()).holdFunds(any(), any(), any());
+    }
+
+    @Test
+    void duplicateIdempotencyKeyReplaysStoredResponseWithoutCallingBiller() throws Exception {
+        PaymentResponse cached = new PaymentResponse(
+                UUID.randomUUID(), "PAY-1", "ELECTROCO", "ELECTRICITY",
+                new BigDecimal("250.50"), new BigDecimal("2.50"), new BigDecimal("253.00"),
+                Money.EGP, PaymentStatus.COMPLETED, Instant.parse("2026-12-06T12:00:00Z"));
+        String cachedJson = new ObjectMapper().findAndRegisterModules().writeValueAsString(cached);
+
+        // Compute the matching hash by using a fresh orchestrator with JavaTimeModule
+        TransactionTemplate noopTx = new TransactionTemplate(new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                return new SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {}
+
+            @Override
+            public void rollback(TransactionStatus status) {}
+        });
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        PaymentOrchestrator javaTimeOrchestrator = new PaymentOrchestrator(
+                catalog, factory, users, walletService, feeService, configService,
+                payments, transitions, inquiries, idempotencyRecords, auditRecorder,
+                noopTx, mapper, clock);
+
+        CreatePaymentRequest req = new CreatePaymentRequest(
+                serviceId, new BigDecimal("250.50"), Map.of("meterNumber", "EL-1001"));
+
+        // First call stores record; capture its hash, then replay with cached result
+        UUID paymentId = UUID.randomUUID();
+        Hold hold = new Hold();
+        hold.setId(UUID.randomUUID());
+        hold.setWallet(wallet);
+        hold.setPaymentId(paymentId);
+        when(adapter.inquire(any())).thenReturn(
+                new BillerResponse("INQ-1", null, "UNPAID", "Due", false, Money.egp("250.50")));
+        when(feeService.feeFor(serviceId, Money.egp("250.50"))).thenReturn(Money.egp("2.50"));
+        when(payments.saveAndFlush(any(Payment.class))).thenAnswer(inv -> {
+            Payment p = inv.getArgument(0);
+            if (p.getId() == null) {
+                p.setId(paymentId);
+            }
+            return p;
+        });
+        when(payments.findById(paymentId)).thenAnswer(inv -> {
+            Payment p = new Payment(PaymentStatus.SENT_TO_BILLER);
+            p.setId(paymentId);
+            p.setReferenceCode("PAY-1");
+            p.setCustomer(customer);
+            p.setWallet(wallet);
+            p.setBiller(biller);
+            p.setService(service);
+            p.setAmount(new BigDecimal("250.50"));
+            p.setFeeAmount(new BigDecimal("2.50"));
+            p.setTotalAmount(new BigDecimal("253.00"));
+            return Optional.of(p);
+        });
+        when(walletService.holdFunds(any(), any(), any())).thenReturn(hold);
+        when(adapter.pay(any())).thenReturn(
+                new BillerResponse("PAY-1", "EC-1", "CONFIRMED", "Paid", false));
+
+        var savedRecords = new java.util.concurrent.atomic.AtomicReference<IdempotencyRecord>();
+        when(idempotencyRecords.saveAndFlush(any(IdempotencyRecord.class))).thenAnswer(inv -> {
+            IdempotencyRecord rec = inv.getArgument(0);
+            savedRecords.set(rec);
+            return rec;
+        });
+        javaTimeOrchestrator.payBill(userId, req, "idem-replay");
+
+        IdempotencyRecord stored = savedRecords.get();
+        stored.setOriginalResult(cachedJson);
+        when(idempotencyRecords.findById("idem-replay")).thenReturn(Optional.of(stored));
+
+        PaymentResponse replayed = javaTimeOrchestrator.payBill(userId, req, "idem-replay");
+        assertThat(replayed).isEqualTo(cached);
+        verify(adapter).pay(any()); // Still only 1 call total
+
+        // Different amount with same key -> 409 Conflict
+        CreatePaymentRequest differentParams = new CreatePaymentRequest(
+                serviceId, new BigDecimal("120.00"), Map.of("meterNumber", "EL-1001"));
+        assertThatThrownBy(() -> javaTimeOrchestrator.payBill(userId, differentParams, "idem-replay"))
+                .isInstanceOf(IdempotencyConflictException.class);
+    }
+
+    @Test
+    void inFlightIdempotencyKeyThrowsConflict() {
+        IdempotencyRecord inFlight = new IdempotencyRecord(
+                "idem-inflight", userId, "some-other-hash", UUID.randomUUID(), null);
+        when(idempotencyRecords.findById("idem-inflight")).thenReturn(Optional.of(inFlight));
+
+        assertThatThrownBy(() -> orchestrator.payBill(
+                userId,
+                new CreatePaymentRequest(serviceId, new BigDecimal("50.00"),
+                        Map.of("meterNumber", "EL-1001")),
+                "idem-inflight"))
+                .isInstanceOf(IdempotencyConflictException.class);
+
+        verify(walletService, never()).holdFunds(any(), any(), any());
+        verify(adapter, never()).pay(any());
     }
 }

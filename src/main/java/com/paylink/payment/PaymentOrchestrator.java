@@ -18,6 +18,7 @@ import com.paylink.catalog.Biller;
 import com.paylink.catalog.BillerCatalogService;
 import com.paylink.catalog.BillerService;
 import com.paylink.catalog.InputField;
+import com.paylink.exceptions.IdempotencyConflictException;
 import com.paylink.fees.FeeService;
 import com.paylink.payment.dto.BillInquiryRequest;
 import com.paylink.payment.dto.BillInquiryResponse;
@@ -28,23 +29,30 @@ import com.paylink.wallet.Hold;
 import com.paylink.wallet.Wallet;
 import com.paylink.wallet.WalletService;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Coordinates bill inquiries and payments across catalog, limits, fees, wallet holds,
- * biller adapters, state transitions, and audit logging.
+ * idempotency, biller adapters, state transitions, and audit logging.
  */
 @Service
 public class PaymentOrchestrator {
@@ -61,6 +69,7 @@ public class PaymentOrchestrator {
     private final PaymentRepository payments;
     private final PaymentStatusTransitionRepository transitions;
     private final BillInquiryRepository inquiries;
+    private final IdempotencyRecordRepository idempotencyRecords;
     private final AuditRecorder auditRecorder;
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
@@ -71,7 +80,7 @@ public class PaymentOrchestrator {
             BillerCatalogService billerCatalog,
             BillerAdapterFactory adapterFactory) {
         this(billerCatalog, adapterFactory, null, null, null, null, null,
-                null, null, null, null, null, Clock.systemUTC());
+                null, null, null, null, null, null, Clock.systemUTC());
     }
 
     /** Full Spring constructor for end-to-end inquiry and payment orchestration. */
@@ -86,6 +95,7 @@ public class PaymentOrchestrator {
             PaymentRepository payments,
             PaymentStatusTransitionRepository transitions,
             BillInquiryRepository inquiries,
+            IdempotencyRecordRepository idempotencyRecords,
             AuditRecorder auditRecorder,
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
@@ -101,6 +111,7 @@ public class PaymentOrchestrator {
         this.payments = payments;
         this.transitions = transitions;
         this.inquiries = inquiries;
+        this.idempotencyRecords = idempotencyRecords;
         this.auditRecorder = auditRecorder;
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
@@ -165,14 +176,30 @@ public class PaymentOrchestrator {
     }
 
     /**
-     * Executes the happy-path bill payment: limits -> inquiry -> fee -> hold ->
-     * biller -> complete + fee income + audit (FR-9, FR-12).
+     * Executes the happy-path bill payment with idempotency protection:
+     * idempotency check -> limits -> inquiry -> fee -> (hold + key in one TX) ->
+     * biller -> complete + fee income + audit + cache result (FR-9, FR-10, FR-12).
      */
     public PaymentResponse payBill(
             UUID userId, CreatePaymentRequest request, String idempotencyKey) {
         Objects.requireNonNull(userId, "userId must not be null");
         Objects.requireNonNull(request, "request must not be null");
         requireOrchestratorDependencies();
+
+        Money amount = Money.of(request.amount(), Money.EGP);
+        String providedKey = (idempotencyKey != null && !idempotencyKey.isBlank())
+                ? idempotencyKey.trim()
+                : null;
+        String requestHash = providedKey != null
+                ? hashPaymentRequest(userId, request.serviceId(), amount, request.inputFields())
+                : null;
+
+        if (providedKey != null) {
+            Optional<IdempotencyRecord> existing = idempotencyRecords.findById(providedKey);
+            if (existing.isPresent()) {
+                return replayOrConflict(existing.get(), userId, requestHash);
+            }
+        }
 
         User user = loadActiveUser(userId);
         walletService.requireWalletOwner(user);
@@ -181,8 +208,6 @@ public class PaymentOrchestrator {
         BillerService service = billerCatalog.requireActiveService(request.serviceId());
         Biller biller = service.getBiller();
         validateInputFields(service.getId(), request.inputFields());
-
-        Money amount = Money.of(request.amount(), Money.EGP);
         validateLimits(user, service, amount);
 
         BillerAdapter adapter = adapterFactory.getAdapter(biller);
@@ -201,48 +226,65 @@ public class PaymentOrchestrator {
 
         Money fee = feeService.feeFor(service.getId(), amount);
         Money total = amount.add(fee);
-        String resolvedKey = (idempotencyKey != null && !idempotencyKey.isBlank())
-                ? idempotencyKey.trim()
+        String paymentIdempotencyKey = providedKey != null
+                ? providedKey
                 : "PAY-" + UUID.randomUUID();
-        String serializedInputs = serializeInputs(request.inputFields());
+        String serializedInputs = serializeJson(
+                request.inputFields(), "Failed to serialize inputFields");
 
-        HeldPaymentContext held = txTemplate.execute(status -> {
-            Payment payment = new Payment(PaymentStatus.INITIATED);
-            payment.setReferenceCode("PAY-" + UUID.randomUUID());
-            payment.setCustomer(user);
-            if (user instanceof Agent agent) {
-                payment.setAgent(agent);
+        HeldPaymentContext held;
+        try {
+            held = txTemplate.execute(status -> {
+                Payment payment = new Payment(PaymentStatus.INITIATED);
+                payment.setReferenceCode("PAY-" + UUID.randomUUID());
+                payment.setCustomer(user);
+                if (user instanceof Agent agent) {
+                    payment.setAgent(agent);
+                }
+                payment.setWallet(wallet);
+                payment.setBiller(biller);
+                payment.setService(service);
+                payment.setAmount(amount.amount());
+                payment.setFeeAmount(fee.amount());
+                payment.setTotalAmount(total.amount());
+                payment.setInputValues(serializedInputs);
+                payment.setIdempotencyKey(paymentIdempotencyKey);
+                payment = payments.saveAndFlush(payment);
+                recordTransition(payment, null, PaymentStatus.INITIATED, "Payment initiated");
+
+                Hold hold = walletService.holdFunds(wallet.getId(), payment.getId(), total);
+
+                payment.holdFunds();
+                recordTransition(
+                        payment,
+                        PaymentStatus.INITIATED,
+                        PaymentStatus.FUNDS_HELD,
+                        "Held " + total + " in wallet");
+
+                payment.sendToBiller();
+                recordTransition(
+                        payment,
+                        PaymentStatus.FUNDS_HELD,
+                        PaymentStatus.SENT_TO_BILLER,
+                        "Sending payment to " + biller.getCode());
+                payment = payments.saveAndFlush(payment);
+
+                if (providedKey != null) {
+                    idempotencyRecords.saveAndFlush(new IdempotencyRecord(
+                            providedKey, userId, requestHash, payment.getId(), null));
+                }
+
+                return new HeldPaymentContext(
+                        payment.getId(), hold.getId(), payment.getReferenceCode());
+            });
+        } catch (DataIntegrityViolationException duplicateRace) {
+            if (providedKey != null) {
+                IdempotencyRecord winner = idempotencyRecords.findById(providedKey)
+                        .orElseThrow(() -> duplicateRace);
+                return replayOrConflict(winner, userId, requestHash);
             }
-            payment.setWallet(wallet);
-            payment.setBiller(biller);
-            payment.setService(service);
-            payment.setAmount(amount.amount());
-            payment.setFeeAmount(fee.amount());
-            payment.setTotalAmount(total.amount());
-            payment.setInputValues(serializedInputs);
-            payment.setIdempotencyKey(resolvedKey);
-            payment = payments.saveAndFlush(payment);
-            recordTransition(payment, null, PaymentStatus.INITIATED, "Payment initiated");
-
-            Hold hold = walletService.holdFunds(wallet.getId(), payment.getId(), total);
-
-            payment.holdFunds();
-            recordTransition(
-                    payment,
-                    PaymentStatus.INITIATED,
-                    PaymentStatus.FUNDS_HELD,
-                    "Held " + total + " in wallet");
-
-            payment.sendToBiller();
-            recordTransition(
-                    payment,
-                    PaymentStatus.FUNDS_HELD,
-                    PaymentStatus.SENT_TO_BILLER,
-                    "Sending payment to " + biller.getCode());
-            payment = payments.saveAndFlush(payment);
-
-            return new HeldPaymentContext(payment.getId(), hold.getId(), payment.getReferenceCode());
-        });
+            throw duplicateRace;
+        }
 
         Objects.requireNonNull(held, "Held payment context must not be null");
 
@@ -259,7 +301,7 @@ public class PaymentOrchestrator {
                             + billerResponse.status() + " - " + billerResponse.message());
         }
 
-        Payment completed = txTemplate.execute(status -> {
+        return txTemplate.execute(status -> {
             Payment managed = payments.findById(held.paymentId())
                     .orElseThrow(() -> new IllegalStateException(
                             "Payment disappeared: " + held.paymentId()));
@@ -282,21 +324,61 @@ public class PaymentOrchestrator {
                     "Paid " + biller.getCode() + " " + amount + " + fee " + fee,
                     "PAYMENT",
                     managed.getReferenceCode());
-            return managed;
-        });
 
-        Objects.requireNonNull(completed, "Completed payment must not be null");
-        return new PaymentResponse(
-                completed.getId(),
-                completed.getReferenceCode(),
-                biller.getCode(),
-                service.getType(),
-                completed.getAmount(),
-                completed.getFeeAmount(),
-                completed.getTotalAmount(),
-                Money.EGP,
-                completed.getStatus(),
-                completed.getCreatedAt());
+            PaymentResponse response = new PaymentResponse(
+                    managed.getId(),
+                    managed.getReferenceCode(),
+                    biller.getCode(),
+                    service.getType(),
+                    managed.getAmount(),
+                    managed.getFeeAmount(),
+                    managed.getTotalAmount(),
+                    Money.EGP,
+                    managed.getStatus(),
+                    managed.getCreatedAt());
+
+            if (providedKey != null) {
+                idempotencyRecords.findById(providedKey).ifPresent(record -> {
+                    record.setOriginalResult(
+                            serializeJson(response, "Failed to serialize payment response"));
+                    idempotencyRecords.save(record);
+                });
+            }
+            return response;
+        });
+    }
+
+    private PaymentResponse replayOrConflict(
+            IdempotencyRecord record, UUID userId, String requestHash) {
+        if (!Objects.equals(record.getUserId(), userId)
+                || !Objects.equals(record.getRequestHash(), requestHash)) {
+            throw new IdempotencyConflictException(
+                    "Idempotency-Key already used with different request parameters");
+        }
+        if (record.getOriginalResult() == null) {
+            throw new IdempotencyConflictException(
+                    "Payment with this Idempotency-Key is already in progress");
+        }
+        try {
+            return objectMapper.readValue(record.getOriginalResult(), PaymentResponse.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to deserialize stored idempotency result", e);
+        }
+    }
+
+    private String hashPaymentRequest(
+            UUID userId, UUID serviceId, Money amount, Map<String, String> inputFields) {
+        String canonicalInputs = serializeJson(
+                new TreeMap<>(inputFields), "Failed to serialize inputFields");
+        String payload = userId + "|" + serviceId + "|"
+                + amount.amount().toPlainString() + "|" + canonicalInputs;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(payload.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     private User loadActiveUser(UUID userId) {
@@ -395,7 +477,7 @@ public class PaymentOrchestrator {
         entity.setUser(user);
         entity.setBiller(biller);
         entity.setService(service);
-        entity.setInputValues(serializeInputs(inputFields));
+        entity.setInputValues(serializeJson(inputFields, "Failed to serialize inputFields"));
         entity.setPrincipalAmount(principal.amount());
         entity.setFeeAmount(fee.amount());
         entity.setTotalAmount(total.amount());
@@ -407,11 +489,11 @@ public class PaymentOrchestrator {
         transitions.save(new PaymentStatusTransition(payment, from, to, reason));
     }
 
-    private String serializeInputs(Map<String, String> inputFields) {
+    private String serializeJson(Object value, String errorMessage) {
         try {
-            return objectMapper.writeValueAsString(inputFields);
+            return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to serialize inputFields", e);
+            throw new IllegalStateException(errorMessage, e);
         }
     }
 
@@ -424,8 +506,8 @@ public class PaymentOrchestrator {
     private void requireOrchestratorDependencies() {
         if (users == null || walletService == null || feeService == null
                 || configService == null || payments == null || transitions == null
-                || inquiries == null || auditRecorder == null || txTemplate == null
-                || objectMapper == null) {
+                || inquiries == null || idempotencyRecords == null || auditRecorder == null
+                || txTemplate == null || objectMapper == null) {
             throw new IllegalStateException(
                     "PaymentOrchestrator was constructed without full Spring dependencies");
         }
