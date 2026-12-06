@@ -120,16 +120,12 @@ public class BillerAdminService {
 
   /** Soft-disables a biller service (sets {@code active = false}). */
   public ServiceResponse disableService(UUID serviceId, String actor) {
-    BillerService service = findService(serviceId);
-    service.setActive(false);
-    BillerService saved = services.save(service);
-    auditRecorder.record(
-        actor,
-        "BILLER_SERVICE_DISABLED",
-        "Disabled service " + saved.getType(),
-        "BILLER_SERVICE",
-        saved.getId().toString());
-    return mapper.toServiceResponse(saved, fields.findByServiceId(saved.getId()));
+    return setServiceActive(serviceId, false, "BILLER_SERVICE_DISABLED", "Disabled service ", actor);
+  }
+
+  /** Re-enables a biller service (sets {@code active = true}). */
+  public ServiceResponse enableService(UUID serviceId, String actor) {
+    return setServiceActive(serviceId, true, "BILLER_SERVICE_ENABLED", "Enabled service ", actor);
   }
 
   /** Adds new input fields or edits existing ones (matched by name) for a service. */
@@ -183,6 +179,20 @@ public class BillerAdminService {
         "BILLER",
         saved.getId().toString());
     return mapper.toBillerResponse(saved);
+  }
+
+  private ServiceResponse setServiceActive(
+      UUID serviceId, boolean active, String action, String whyPrefix, String actor) {
+    BillerService service = findService(serviceId);
+    service.setActive(active);
+    BillerService saved = services.save(service);
+    auditRecorder.record(
+        actor,
+        action,
+        whyPrefix + saved.getType(),
+        "BILLER_SERVICE",
+        saved.getId().toString());
+    return mapper.toServiceResponse(saved, fields.findByServiceId(saved.getId()));
   }
 
   private Biller findBiller(UUID billerId) {

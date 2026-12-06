@@ -105,6 +105,14 @@ public class BillerAdminController {
     return adminService.disableService(id, actorOf(principal));
   }
 
+  /** Re-enables a previously disabled biller service. */
+  @PatchMapping("/services/{id}/enable")
+  @Operation(summary = "Enable a biller service")
+  public ServiceResponse enableService(
+      @PathVariable UUID id, @AuthenticationPrincipal Jwt principal) {
+    return adminService.enableService(id, actorOf(principal));
+  }
+
   /** Adds or edits input fields for a biller service. */
   @PutMapping("/services/{id}/input-fields")
   @Operation(summary = "Add or edit input fields of a service")
