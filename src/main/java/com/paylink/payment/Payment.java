@@ -3,11 +3,13 @@ package com.paylink.payment;
 import com.paylink.account.User;
 import com.paylink.catalog.Biller;
 import com.paylink.catalog.BillerService;
+import com.paylink.shared.money.Money;
 import com.paylink.wallet.Wallet;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -53,7 +55,8 @@ public class Payment {
     private BigDecimal totalAmount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Setter(AccessLevel.NONE)
+    @Column(name = "state", nullable = false, length = 20)
     private PaymentStatus status;
 
     @Column(name = "input_values", columnDefinition = "text")
@@ -76,6 +79,25 @@ public class Payment {
 
     public Payment(PaymentStatus status) {
         this.status = status;
+        this.state = stateFor(status);
+    }
+
+    private PaymentState stateFor(PaymentStatus status) {
+        return switch (status) {
+            case INITIATED -> new Initiated();
+            case FUNDS_HELD -> new FundsHeld();
+            case SENT_TO_BILLER -> new SentToBiller();
+            case COMPLETED -> new Completed();
+            case FAILED -> new Failed();
+            case UNKNOWN -> new Unknown();
+            case REJECTED -> new Rejected();
+            case REFUNDED -> new Refunded();
+        };
+    }
+
+    @PostLoad
+    void onLoad() {
+        state = stateFor(status);
     }
 
     @PrePersist
@@ -89,47 +111,55 @@ public class Payment {
         updatedAt = Instant.now();
     }
 
+    public PaymentState getState() {
+        if (state == null && status != null) {
+            state = stateFor(status);
+        }
+        return state;
+    }
+
     public void transitionTo(PaymentState next) {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        state = next;
+        status = PaymentStatus.valueOf(next.getName());
     }
 
     public void holdFunds() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().holdFunds(this);
     }
 
     public void reject() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().reject(this);
     }
 
     public void sendToBiller() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().sendToBiller(this);
     }
 
     public void complete() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().complete(this);
     }
 
     public void fail() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().fail(this);
     }
 
     public void markUnknown() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().markUnknown(this);
     }
 
     public void refund() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+        getState().refund(this);
     }
 
-    public com.paylink.shared.money.Money getAmountMoney() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+    public Money getAmountMoney() {
+        return Money.of(amount, Money.EGP);
     }
 
-    public com.paylink.shared.money.Money getFeeAmountMoney() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+    public Money getFeeAmountMoney() {
+        return Money.of(feeAmount, Money.EGP);
     }
 
-    public com.paylink.shared.money.Money getTotalAmountMoney() {
-        throw new UnsupportedOperationException("Step A: implementation deferred");
+    public Money getTotalAmountMoney() {
+        return Money.of(totalAmount, Money.EGP);
     }
 }

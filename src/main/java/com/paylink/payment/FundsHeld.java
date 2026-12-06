@@ -5,4 +5,9 @@ public class FundsHeld extends PaymentStateBase {
     public String getName() {
         return "FUNDS_HELD";
     }
+
+    @Override
+    public void sendToBiller(Payment payment) {
+        payment.transitionTo(new SentToBiller());
+    }
 }

@@ -5,4 +5,9 @@ public class Failed extends PaymentStateBase {
     public String getName() {
         return "FAILED";
     }
+
+    @Override
+    public void refund(Payment payment) {
+        payment.transitionTo(new Refunded());
+    }
 }
