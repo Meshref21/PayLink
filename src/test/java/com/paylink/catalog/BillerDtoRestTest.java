@@ -2,6 +2,9 @@ package com.paylink.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.paylink.account.LoginRequest;
+import com.paylink.account.LoginResponse;
+import com.paylink.account.RegisterRequest;
 import com.paylink.catalog.dto.BillerResponse;
 import com.paylink.catalog.dto.CreateBillerRequest;
 import com.paylink.catalog.dto.CreateServiceRequest;
@@ -10,9 +13,6 @@ import com.paylink.catalog.dto.InputFieldResponse;
 import com.paylink.catalog.dto.ServiceResponse;
 import com.paylink.catalog.dto.UpdateBillerRequest;
 import com.paylink.catalog.dto.UpdateServiceRequest;
-import com.paylink.dto.LoginRequest;
-import com.paylink.dto.LoginResponse;
-import com.paylink.dto.RegisterRequest;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -226,7 +226,10 @@ class BillerDtoRestTest {
 
   private String login(String phone, String password) {
     ResponseEntity<LoginResponse> response =
-        rest.postForEntity("/auth/login", new LoginRequest(phone, password), LoginResponse.class);
+        rest.postForEntity(
+            "/auth/login",
+            new LoginRequest(phone, password),
+            LoginResponse.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isNotNull();
     return response.getBody().token();
