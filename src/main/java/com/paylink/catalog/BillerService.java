@@ -30,5 +30,8 @@ public class BillerService {
     public Money minMoney() { return Money.of(minAmount, Money.EGP); }
     public Money maxMoney() { return Money.of(maxAmount, Money.EGP); }
     public boolean isActive() { return active; }
+    public void setType(String type) { this.type = type; }
+    public void setMinAmount(BigDecimal minAmount) { this.minAmount = minAmount; }
+    public void setMaxAmount(BigDecimal maxAmount) { this.maxAmount = maxAmount; }
     public void setActive(boolean active) { this.active = active; }
 }
