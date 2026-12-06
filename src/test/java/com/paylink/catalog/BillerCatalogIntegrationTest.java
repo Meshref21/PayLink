@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.audit.AuditLog;
 import com.paylink.audit.AuditLogRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -167,6 +168,10 @@ class BillerCatalogIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.active").value(false));
 
+    mvc.perform(patch("/api/admin/services/" + serviceId + "/enable").with(adminJwt()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.active").value(true));
+
     List<AuditLog> history =
         auditLogs.findByEntityTypeAndEntityIdOrderByOccurredAtAscIdAsc("BILLER_SERVICE", serviceId);
     assertThat(history).extracting(AuditLog::getAction)
@@ -174,7 +179,57 @@ class BillerCatalogIntegrationTest {
             "BILLER_SERVICE_CREATED",
             "BILLER_SERVICE_UPDATED",
             "INPUT_FIELDS_UPDATED",
-            "BILLER_SERVICE_DISABLED");
+            "BILLER_SERVICE_DISABLED",
+            "BILLER_SERVICE_ENABLED");
+    assertThat(history.get(4).getWho()).isEqualTo("admin:" + ADMIN_ID);
+  }
+
+  @Test
+  void disabledServiceIsHiddenFromCustomersUntilReEnabled() throws Exception {
+    UUID electroId = UUID.fromString("10000000-0000-0000-0000-000000000001");
+    MvcResult created =
+        mvc.perform(
+                post("/api/admin/billers/" + electroId + "/services")
+                    .with(adminJwt())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"type\":\"SOLAR\",\"minAmount\":\"10.00\",\"maxAmount\":\"500.00\"}"))
+            .andExpect(status().isCreated())
+            .andReturn();
+    String serviceId =
+        objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+    mvc.perform(patch("/api/admin/services/" + serviceId + "/disable").with(adminJwt()))
+        .andExpect(status().isOk());
+    assertThat(customerServiceIds(electroId)).doesNotContain(serviceId);
+
+    mvc.perform(patch("/api/admin/services/" + serviceId + "/enable").with(adminJwt()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.active").value(true));
+    assertThat(customerServiceIds(electroId)).contains(serviceId);
+  }
+
+  @Test
+  void customerCannotEnableService() throws Exception {
+    mvc.perform(patch("/api/admin/services/" + UUID.randomUUID() + "/enable").with(customerJwt()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void enablingUnknownServiceReturns404() throws Exception {
+    mvc.perform(patch("/api/admin/services/" + UUID.randomUUID() + "/enable").with(adminJwt()))
+        .andExpect(status().isNotFound());
+  }
+
+  private List<String> customerServiceIds(UUID billerId) throws Exception {
+    MvcResult result =
+        mvc.perform(get("/api/billers/" + billerId + "/services").with(customerJwt()))
+            .andExpect(status().isOk())
+            .andReturn();
+    List<String> ids = new ArrayList<>();
+    objectMapper
+        .readTree(result.getResponse().getContentAsString())
+        .forEach(node -> ids.add(node.get("id").asText()));
+    return ids;
   }
 
   private static JwtRequestPostProcessor adminJwt() {
