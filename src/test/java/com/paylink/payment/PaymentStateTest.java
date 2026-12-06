@@ -6,8 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 
 class PaymentStateTest {
@@ -22,25 +28,31 @@ class PaymentStateTest {
         REFUND
     }
 
-    @Test
-    void completeEightStatesBySevenActionsMatrix() {
+    static Stream<Arguments> transitionMatrix() {
+        List<Arguments> cases = new ArrayList<>();
         for (PaymentStatus status : PaymentStatus.values()) {
             for (Action action : Action.values()) {
-                Payment payment = new Payment(status);
-                payment.setId(UUID.randomUUID());
-                PaymentStatus before = payment.getStatus();
-
-                boolean legal = legalTransition(status, action);
-                if (legal) {
-                    runAction(payment, action);
-                    assertThat(payment.getStatus()).isEqualTo(expectedStatus(status, action));
-                    assertThat(payment.getState().getName()).isEqualTo(payment.getStatus().name());
-                } else {
-                    assertThatThrownBy(() -> runAction(payment, action))
-                            .isInstanceOf(IllegalPaymentTransitionException.class);
-                    assertThat(payment.getStatus()).isEqualTo(before);
-                }
+                cases.add(Arguments.of(status, action));
             }
+        }
+        return cases.stream();
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @MethodSource("transitionMatrix")
+    void completeEightStatesBySevenActionsMatrix(PaymentStatus status, Action action) {
+        Payment payment = new Payment(status);
+        payment.setId(UUID.randomUUID());
+        PaymentStatus before = payment.getStatus();
+
+        if (legalTransition(status, action)) {
+            runAction(payment, action);
+            assertThat(payment.getStatus()).isEqualTo(expectedStatus(status, action));
+            assertThat(payment.getState().getName()).isEqualTo(payment.getStatus().name());
+        } else {
+            assertThatThrownBy(() -> runAction(payment, action))
+                    .isInstanceOf(IllegalPaymentTransitionException.class);
+            assertThat(payment.getStatus()).isEqualTo(before);
         }
     }
 

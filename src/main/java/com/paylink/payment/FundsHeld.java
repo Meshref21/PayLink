@@ -8,6 +8,6 @@ public class FundsHeld extends PaymentStateBase {
 
     @Override
     public void sendToBiller(Payment payment) {
-        payment.transitionTo(new SentToBiller());
+        payment.transitionTo(PaymentStatus.SENT_TO_BILLER.toState());
     }
 }

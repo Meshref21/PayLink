@@ -8,11 +8,11 @@ public class Initiated extends PaymentStateBase {
 
     @Override
     public void holdFunds(Payment payment) {
-        payment.transitionTo(new FundsHeld());
+        payment.transitionTo(PaymentStatus.FUNDS_HELD.toState());
     }
 
     @Override
     public void reject(Payment payment) {
-        payment.transitionTo(new Rejected());
+        payment.transitionTo(PaymentStatus.REJECTED.toState());
     }
 }

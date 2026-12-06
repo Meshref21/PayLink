@@ -8,16 +8,16 @@ public class SentToBiller extends PaymentStateBase {
 
     @Override
     public void complete(Payment payment) {
-        payment.transitionTo(new Completed());
+        payment.transitionTo(PaymentStatus.COMPLETED.toState());
     }
 
     @Override
     public void fail(Payment payment) {
-        payment.transitionTo(new Failed());
+        payment.transitionTo(PaymentStatus.FAILED.toState());
     }
 
     @Override
     public void markUnknown(Payment payment) {
-        payment.transitionTo(new Unknown());
+        payment.transitionTo(PaymentStatus.UNKNOWN.toState());
     }
 }

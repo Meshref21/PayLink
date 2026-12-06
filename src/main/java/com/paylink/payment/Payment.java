@@ -5,7 +5,21 @@ import com.paylink.catalog.Biller;
 import com.paylink.catalog.BillerService;
 import com.paylink.shared.money.Money;
 import com.paylink.wallet.Wallet;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -79,25 +93,12 @@ public class Payment {
 
     public Payment(PaymentStatus status) {
         this.status = status;
-        this.state = stateFor(status);
-    }
-
-    private PaymentState stateFor(PaymentStatus status) {
-        return switch (status) {
-            case INITIATED -> new Initiated();
-            case FUNDS_HELD -> new FundsHeld();
-            case SENT_TO_BILLER -> new SentToBiller();
-            case COMPLETED -> new Completed();
-            case FAILED -> new Failed();
-            case UNKNOWN -> new Unknown();
-            case REJECTED -> new Rejected();
-            case REFUNDED -> new Refunded();
-        };
+        this.state = status.toState();
     }
 
     @PostLoad
     void onLoad() {
-        state = stateFor(status);
+        state = status.toState();
     }
 
     @PrePersist
@@ -113,7 +114,7 @@ public class Payment {
 
     public PaymentState getState() {
         if (state == null && status != null) {
-            state = stateFor(status);
+            state = status.toState();
         }
         return state;
     }

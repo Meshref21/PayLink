@@ -8,6 +8,6 @@ public class Failed extends PaymentStateBase {
 
     @Override
     public void refund(Payment payment) {
-        payment.transitionTo(new Refunded());
+        payment.transitionTo(PaymentStatus.REFUNDED.toState());
     }
 }
