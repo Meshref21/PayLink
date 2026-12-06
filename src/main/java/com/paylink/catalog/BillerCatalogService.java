@@ -1,6 +1,5 @@
 package com.paylink.catalog;
 
-import com.paylink.exceptions.CatalogNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
@@ -19,13 +18,6 @@ public class BillerCatalogService {
 
     /** Active billers only: disabled ones are hidden from customers (FR-7). */
     public List<Biller> listActiveBillers() { return billers.findByActiveTrue(); }
-
-    /** Active biller by id; throws 404 if missing or disabled (FR-7). */
-    public Biller requireActiveById(UUID billerId) {
-        return billers.findById(billerId)
-                .filter(Biller::isActive)
-                .orElseThrow(() -> new CatalogNotFoundException("Biller not found: " + billerId));
-    }
 
     /** Used by BillerAdapterFactory: ELECTROCO / AQUACO / TOPUPNET. Empty if unknown or disabled. */
     public Optional<Biller> findActiveByCode(String code) {

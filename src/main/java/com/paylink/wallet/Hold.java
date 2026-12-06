@@ -68,4 +68,6 @@ public class Hold {
     createdAt = Instant.now();
   }
 
+    /** Response of POST /wallet/topup: ledger reference and the resulting balance. */
+    public static record TopUpResponse(String referenceCode, BigDecimal amount, BigDecimal newBalance) {}
 }

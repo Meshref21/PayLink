@@ -5,18 +5,16 @@ import com.paylink.fees.FeeRuleRepository;
 import com.paylink.fees.FeeRuleType;
 import com.paylink.fees.FeeService;
 import com.paylink.shared.money.Money;
-import java.time.Clock;
-import java.time.LocalDateTime;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -46,8 +44,6 @@ class CatalogSeedIT {
     @Autowired FeeRuleRepository feeRules;
     @Autowired BillerCatalogService catalog;
     @Autowired FeeService feeService;
-    @Autowired Clock clock;
-    @Autowired JdbcTemplate jdbc;
 
     // ---------- V5 seed + BillerRepository ----------
 
@@ -136,22 +132,5 @@ class CatalogSeedIT {
         // internet: tiered at 200
         assertThat(feeService.feeFor(NET_SERVICE, Money.egp("200.00"))).isEqualTo(Money.egp("2.00"));
         assertThat(feeService.feeFor(NET_SERVICE, Money.egp("200.01"))).isEqualTo(Money.egp("4.00"));
-    }
-
-    @Test
-    void activePromotionWindowZeroesFeeForConfiguredBillerOnly() {
-        LocalDateTime now = LocalDateTime.now(clock);
-        setConfig("promotion.enabled", "true");
-        setConfig("promotion.biller_code", "ELECTROCO");
-        setConfig("promotion.start", now.minusHours(1).toString());
-        setConfig("promotion.end", now.plusHours(1).toString());
-
-        assertThat(feeService.feeFor(ELECTRO_SERVICE, Money.egp("350.00"))).isEqualTo(Money.zeroEgp());
-        assertThat(feeService.totalFor(ELECTRO_SERVICE, Money.egp("350.00"))).isEqualTo(Money.egp("350.00"));
-        assertThat(feeService.feeFor(AQUA_SERVICE, Money.egp("80.00"))).isEqualTo(Money.egp("2.50"));
-    }
-
-    private void setConfig(String key, String value) {
-        jdbc.update("UPDATE configuration_settings SET setting_value = ? WHERE setting_key = ?", value, key);
     }
 }

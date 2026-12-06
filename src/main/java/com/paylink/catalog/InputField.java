@@ -25,9 +25,4 @@ public class InputField {
     public String getType() { return type; }
     public boolean isRequired() { return required; }
     public String getValidationPattern() { return validationPattern; }
-    public void setType(String type) { this.type = type; }
-    public void setRequired(boolean required) { this.required = required; }
-    public void setValidationPattern(String validationPattern) {
-        this.validationPattern = validationPattern;
-    }
 }

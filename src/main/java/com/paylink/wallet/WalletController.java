@@ -30,9 +30,9 @@ public class WalletController {
 
   @GetMapping("/balance")
   @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
-  public BalanceResponse balance(@AuthenticationPrincipal Jwt principal) {
+  public EntryDirection.BalanceResponse balance(@AuthenticationPrincipal Jwt principal) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
-    return new BalanceResponse(
+    return new EntryDirection.BalanceResponse(
         walletService.getAvailableBalance(wallet.getId()).amount(),
         walletService.getHeldBalance(wallet.getId()).amount(),
         wallet.getCurrency());
@@ -41,12 +41,12 @@ public class WalletController {
   @PostMapping("/topup")
   @ResponseStatus(HttpStatus.CREATED)
   @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
-  public TopUpResponse topUp(
-      @AuthenticationPrincipal Jwt principal, @RequestBody TopUpRequest request) {
+  public Hold.TopUpResponse topUp(
+      @AuthenticationPrincipal Jwt principal, @RequestBody EntryDirection.TopUpRequest request) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
     Money amount = Money.of(request.amount(), wallet.getCurrency());
     LedgerEntry entry = walletService.topUp(wallet.getId(), amount, request.source());
-    return new TopUpResponse(
+    return new Hold.TopUpResponse(
         entry.getReferenceCode(),
         entry.getAmount(),
         walletService.getAvailableBalance(wallet.getId()).amount());

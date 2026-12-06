@@ -13,4 +13,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
   boolean existsByEmail(String email);
 
+    /** Request body of POST /auth/login. */
+    record LoginRequest(String phoneNumber, String password) {}
+
+  /** Request body of POST /auth/register (FR-1). */
+  record RegisterRequest(
+      String fullName, String phoneNumber, String email, String password) {}
 }
