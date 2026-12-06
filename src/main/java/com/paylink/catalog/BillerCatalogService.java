@@ -36,5 +36,16 @@ public class BillerCatalogService {
         return services.findByBillerIdAndActiveTrue(billerId);
     }
 
+    /** Active service with its active parent biller eagerly loaded; throws 404 if missing/disabled. */
+    public BillerService requireActiveService(UUID serviceId) {
+        BillerService service = services.findByIdWithBiller(serviceId)
+                .filter(BillerService::isActive)
+                .orElseThrow(() -> new CatalogNotFoundException("Service not found: " + serviceId));
+        if (service.getBiller() == null || !service.getBiller().isActive()) {
+            throw new CatalogNotFoundException("Biller is inactive for service: " + serviceId);
+        }
+        return service;
+    }
+
     public List<InputField> requiredFieldsOf(UUID serviceId) { return fields.findByServiceId(serviceId); }
 }

@@ -192,6 +192,27 @@ public class WalletServiceImpl implements WalletService {
   }
 
   @Override
+  @Transactional
+  public LedgerEntry recordFeeIncome(UUID paymentId, Money fee, String description) {
+    if (fee == null || fee.isNegative()) {
+      throw new IllegalArgumentException("Fee must be non-negative, got " + fee);
+    }
+    if (fee.isZero()) {
+      return null;
+    }
+    return ledger.save(
+        newEntry(
+            null,
+            null,
+            paymentId,
+            LedgerEntryType.FEE_INCOME,
+            BalanceBucket.AVAILABLE,
+            EntryDirection.CREDIT,
+            fee,
+            description));
+  }
+
+  @Override
   public void requireWalletOwner(User user) {
     if (user.getRole() == Role.ADMIN || user.getRole() == Role.SUPPORT) {
       throw new WalletNotPermittedException(

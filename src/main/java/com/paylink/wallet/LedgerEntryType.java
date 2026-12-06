@@ -8,5 +8,6 @@ public enum LedgerEntryType {
   HOLD_CONVERTED,
   PAYMENT_SETTLED,
   REFUND,
-  COMMISSION
+  COMMISSION,
+  FEE_INCOME
 }
