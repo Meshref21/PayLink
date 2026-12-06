@@ -20,7 +20,7 @@ public class AuthController {
 
   @PostMapping("/register")
   @ResponseStatus(HttpStatus.CREATED)
-  public User.RegisterResponse register(@RequestBody UserRepository.RegisterRequest request) {
+  public User.RegisterResponse register(@RequestBody RegisterRequest request) {
     User user =
         authService.register(
             request.fullName(), request.phoneNumber(), request.email(), request.password());
@@ -30,7 +30,7 @@ public class AuthController {
 
   @PostMapping("/register/agent")
   @ResponseStatus(HttpStatus.CREATED)
-  public User.RegisterResponse registerAgent(@RequestBody VerificationLevel.AgentRegisterRequest request) {
+  public User.RegisterResponse registerAgent(@RequestBody AgentRegisterRequest request) {
     Agent agent =
         authService.registerAgent(
             request.fullName(),
@@ -43,9 +43,9 @@ public class AuthController {
   }
 
   @PostMapping("/login")
-  public VerificationLevel.LoginResponse login(@RequestBody UserRepository.LoginRequest request) {
+  public LoginResponse login(@RequestBody LoginRequest request) {
     AuthService.LoginResult result = authService.login(request.phoneNumber(), request.password());
-    return new VerificationLevel.LoginResponse(
+    return new LoginResponse(
         result.token(),
         result.user().getId(),
         result.user().getRole(),

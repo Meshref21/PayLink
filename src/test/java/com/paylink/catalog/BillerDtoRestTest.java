@@ -2,6 +2,7 @@ package com.paylink.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+
 import com.paylink.account.LoginRequest;
 import com.paylink.account.LoginResponse;
 import com.paylink.account.RegisterRequest;
