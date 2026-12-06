@@ -221,6 +221,32 @@ class WalletServiceImplTest {
     walletService.requireWalletOwner(new Customer());
   }
 
+  @Test
+  void recordFeeIncomeSavesPlatformCreditEntryWithNullWallet() {
+    UUID paymentId = UUID.randomUUID();
+    when(ledger.save(any(LedgerEntry.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    LedgerEntry saved =
+        walletService.recordFeeIncome(paymentId, Money.egp("2.50"), "Service fee");
+
+    assertThat(saved.getWallet()).isNull();
+    assertThat(saved.getPaymentId()).isEqualTo(paymentId);
+    assertThat(saved.getEntryType()).isEqualTo(LedgerEntryType.FEE_INCOME);
+    assertThat(saved.getBalanceBucket()).isEqualTo(BalanceBucket.AVAILABLE);
+    assertThat(saved.getDirection()).isEqualTo(EntryDirection.CREDIT);
+    assertThat(saved.getAmount()).isEqualByComparingTo("2.50");
+  }
+
+  @Test
+  void recordFeeIncomeSkipsZeroPromotionFee() {
+    LedgerEntry saved =
+        walletService.recordFeeIncome(UUID.randomUUID(), Money.zeroEgp(), "Promo zero fee");
+
+    assertThat(saved).isNull();
+    verify(ledger, never()).save(any(LedgerEntry.class));
+  }
+
   private Wallet wallet(UUID id) {
     Wallet wallet = new Wallet();
     wallet.setId(id);

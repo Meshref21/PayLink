@@ -1,5 +1,6 @@
 package com.paylink.exceptions;
 
+import com.paylink.payment.IllegalPaymentTransitionException;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -28,7 +29,9 @@ public class ApiExceptionHandler {
   @ExceptionHandler({
     AccountAlreadyExistsException.class,
     AgentCodeAlreadyExistsException.class,
-    DuplicateBillerCodeException.class
+    DuplicateBillerCodeException.class,
+    IllegalPaymentTransitionException.class,
+    IdempotencyConflictException.class
   })
   public ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
     return status(HttpStatus.CONFLICT, e.getMessage());

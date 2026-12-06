@@ -45,6 +45,12 @@ public interface WalletService {
   void convertHold(UUID holdId);
 
   /**
+   * Records platform service-fee income as a {@link LedgerEntryType#FEE_INCOME}
+   * ledger entry without altering any customer wallet balance.
+   */
+  LedgerEntry recordFeeIncome(UUID paymentId, Money fee, String description);
+
+  /**
    * Fails fast if the user is a staff role (ADMIN/SUPPORT): those accounts hold no
    * wallet by design (docs/user-model-design.md §2).
    */

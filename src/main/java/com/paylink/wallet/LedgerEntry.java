@@ -36,8 +36,8 @@ public class LedgerEntry {
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
 
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "wallet_id", nullable = false)
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "wallet_id")
   private Wallet wallet;
 
   /** The hold that generated this entry, if any (ERD: holds |o--o{ ledger_entries). */
