@@ -46,6 +46,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -74,13 +75,14 @@ public class PaymentOrchestrator {
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     /** Low-level routing constructor retained for direct adapter-routing tests. */
     public PaymentOrchestrator(
             BillerCatalogService billerCatalog,
             BillerAdapterFactory adapterFactory) {
         this(billerCatalog, adapterFactory, null, null, null, null, null,
-                null, null, null, null, null, null, Clock.systemUTC());
+                null, null, null, null, null, null, Clock.systemUTC(), null);
     }
 
     /** Full Spring constructor for end-to-end inquiry and payment orchestration. */
@@ -99,7 +101,8 @@ public class PaymentOrchestrator {
             AuditRecorder auditRecorder,
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
-            Clock clock) {
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
         this.billerCatalog = Objects.requireNonNull(
                 billerCatalog, "billerCatalog must not be null");
         this.adapterFactory = Objects.requireNonNull(
@@ -116,6 +119,7 @@ public class PaymentOrchestrator {
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.eventPublisher = eventPublisher;
     }
 
     public BillerResponse inquire(BillerRequest request) {
@@ -295,10 +299,57 @@ public class PaymentOrchestrator {
                 amount,
                 request.inputFields()));
 
-        if (!isConfirmed(billerResponse)) {
+        if (billerResponse.timedOut()) {
             throw new IllegalStateException(
                     "Biller payment was not confirmed: "
                             + billerResponse.status() + " - " + billerResponse.message());
+        }
+
+        if (!isConfirmed(billerResponse)) {
+            String reason = billerResponse.message() != null
+                    ? billerResponse.message()
+                    : "Biller rejected the payment";
+            return txTemplate.execute(status -> {
+                Payment managed = payments.findById(held.paymentId())
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Payment disappeared: " + held.paymentId()));
+                managed.fail();
+                recordTransition(
+                        managed,
+                        PaymentStatus.SENT_TO_BILLER,
+                        PaymentStatus.FAILED,
+                        reason);
+                managed = payments.saveAndFlush(managed);
+                walletService.releaseHold(held.holdId());
+                auditRecorder.record(
+                        "user:" + userId,
+                        "PAYMENT_FAILED",
+                        "Payment to " + biller.getCode() + " failed: " + reason,
+                        "PAYMENT",
+                        managed.getReferenceCode());
+
+                PaymentResponse response = new PaymentResponse(
+                        managed.getId(),
+                        managed.getReferenceCode(),
+                        biller.getCode(),
+                        service.getType(),
+                        managed.getAmount(),
+                        managed.getFeeAmount(),
+                        managed.getTotalAmount(),
+                        Money.EGP,
+                        managed.getStatus(),
+                        managed.getCreatedAt());
+
+                if (providedKey != null) {
+                    idempotencyRecords.findById(providedKey).ifPresent(record -> {
+                        record.setOriginalResult(
+                                serializeJson(response, "Failed to serialize payment response"));
+                        idempotencyRecords.save(record);
+                    });
+                }
+                eventPublisher.publishEvent(paymentOutcome(managed, reason));
+                return response;
+            });
         }
 
         return txTemplate.execute(status -> {
@@ -344,8 +395,23 @@ public class PaymentOrchestrator {
                     idempotencyRecords.save(record);
                 });
             }
+            eventPublisher.publishEvent(paymentOutcome(
+                    managed, "Biller confirmed: " + billerResponse.billerTransactionId()));
             return response;
         });
+    }
+
+    private static PaymentOutcomeEvent paymentOutcome(Payment payment, String reason) {
+        return new PaymentOutcomeEvent(
+                payment.getId(),
+                payment.getCustomer().getId(),
+                payment.getCustomer().getPhoneNumber(),
+                payment.getCustomer().getEmail(),
+                payment.getReferenceCode(),
+                payment.getBiller().getCode(),
+                payment.getTotalAmount(),
+                payment.getStatus(),
+                reason);
     }
 
     private PaymentResponse replayOrConflict(
@@ -507,7 +573,7 @@ public class PaymentOrchestrator {
         if (users == null || walletService == null || feeService == null
                 || configService == null || payments == null || transitions == null
                 || inquiries == null || idempotencyRecords == null || auditRecorder == null
-                || txTemplate == null || objectMapper == null) {
+                || txTemplate == null || objectMapper == null || eventPublisher == null) {
             throw new IllegalStateException(
                     "PaymentOrchestrator was constructed without full Spring dependencies");
         }
