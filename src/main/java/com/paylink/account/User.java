@@ -67,6 +67,9 @@ public abstract class User {
   @Column(name = "national_id", unique = true)
   private String nationalId;
 
+  @Column(name = "blocked_until")
+  private Instant blockedUntil;
+
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
