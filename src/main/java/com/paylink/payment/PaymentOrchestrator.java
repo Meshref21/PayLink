@@ -521,7 +521,8 @@ public class PaymentOrchestrator {
         if (inquiry.timedOut() || "UNAVAILABLE".equalsIgnoreCase(inquiry.status())) {
             throw new IllegalStateException(inquiry.message());
         }
-        if ("METER_NOT_FOUND".equalsIgnoreCase(inquiry.status())) {
+        if ("METER_NOT_FOUND".equalsIgnoreCase(inquiry.status())
+                || "NOT_FOUND".equalsIgnoreCase(inquiry.status())) {
             throw new IllegalArgumentException(inquiry.message());
         }
         if ("PAID".equalsIgnoreCase(inquiry.status())) {
