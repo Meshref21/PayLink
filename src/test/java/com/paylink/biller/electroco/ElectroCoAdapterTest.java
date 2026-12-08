@@ -27,7 +27,7 @@ class ElectroCoAdapterTest {
         RestClient.Builder builder = RestClient.builder()
                 .baseUrl("http://mock-billers:8081");
         server = MockRestServiceServer.bindTo(builder).build();
-        adapter = new ElectroCoAdapter(builder);
+        adapter = new ElectroCoAdapter(builder.build());
     }
 
     @Test

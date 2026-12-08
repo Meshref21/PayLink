@@ -11,8 +11,9 @@ import org.springframework.web.client.RestClient;
 @Configuration
 public class ElectroCoRestClientConfig {
 
-    @Bean
-    RestClient.Builder electroCoRestClientBuilder(
+    @Bean("electroCoRestClient")
+    RestClient electroCoRestClient(
+            RestClient.Builder builder,
             @Value("${paylink.billers.electroco.base-url:http://mock-billers:8081}") String baseUrl) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
@@ -20,8 +21,9 @@ public class ElectroCoRestClientConfig {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(10));
 
-        return RestClient.builder()
+        return builder.clone()
                 .baseUrl(baseUrl)
-                .requestFactory(factory);
+                .requestFactory(factory)
+                .build();
     }
 }

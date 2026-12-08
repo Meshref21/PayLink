@@ -9,6 +9,7 @@ import com.paylink.biller.electroco.dto.ElectroCoPaymentResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.shared.money.Money;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -18,8 +19,8 @@ import org.springframework.web.client.RestClientResponseException;
 public class ElectroCoAdapter implements BillerAdapter {
     private final RestClient restClient;
 
-    public ElectroCoAdapter(RestClient.Builder builder) {
-        this.restClient = builder.build();
+    public ElectroCoAdapter(@Qualifier("electroCoRestClient") RestClient restClient) {
+        this.restClient = restClient;
     }
 
     @Override
