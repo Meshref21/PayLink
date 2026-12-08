@@ -23,4 +23,30 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
       @Param("customerId") UUID customerId,
       @Param("since") Instant since,
       @Param("excludedStatuses") Collection<PaymentStatus> excludedStatuses);
+
+  // ---- NEW for the fraud chain ----
+
+  /** Like sumCustomerAmountSince, but leaves out the payment currently being checked. */
+  @Query(
+      "select coalesce(sum(p.amount), 0) from Payment p"
+          + " where p.customer.id = :customerId"
+          + " and p.createdAt >= :since"
+          + " and p.id <> :excludedPaymentId"
+          + " and p.status not in :excludedStatuses")
+  BigDecimal sumCustomerAmountSinceExcluding(
+      @Param("customerId") UUID customerId,
+      @Param("since") Instant since,
+      @Param("excludedPaymentId") UUID excludedPaymentId,
+      @Param("excludedStatuses") Collection<PaymentStatus> excludedStatuses);
+
+  /** Payments by this customer after {@code since}, leaving out the payment being checked. */
+  @Query(
+      "select count(p) from Payment p"
+          + " where p.customer.id = :customerId"
+          + " and p.createdAt > :since"
+          + " and p.id <> :excludedPaymentId")
+  long countCustomerPaymentsSince(
+      @Param("customerId") UUID customerId,
+      @Param("since") Instant since,
+      @Param("excludedPaymentId") UUID excludedPaymentId);
 }

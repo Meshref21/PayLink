@@ -3,11 +3,11 @@ package com.paylink.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +28,8 @@ import com.paylink.catalog.BillerService;
 import com.paylink.catalog.InputField;
 import com.paylink.exceptions.IdempotencyConflictException;
 import com.paylink.fees.FeeService;
+import com.paylink.fraud.FraudResult;
+import com.paylink.fraud.FraudRuleChain;
 import com.paylink.payment.dto.BillInquiryRequest;
 import com.paylink.payment.dto.BillInquiryResponse;
 import com.paylink.payment.dto.CreatePaymentRequest;
@@ -47,6 +49,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.context.ApplicationEventPublisher;
@@ -70,6 +73,7 @@ class PaymentOrchestratorHappyPathTest {
     private final IdempotencyRecordRepository idempotencyRecords =
             mock(IdempotencyRecordRepository.class);
     private final AuditRecorder auditRecorder = mock(AuditRecorder.class);
+    private final FraudRuleChain fraudChain = mock(FraudRuleChain.class);
     private final BillerAdapter adapter = mock(BillerAdapter.class);
     private final Clock clock = Clock.fixed(
             Instant.parse("2026-12-06T12:00:00Z"), ZoneOffset.UTC);
@@ -100,7 +104,8 @@ class PaymentOrchestratorHappyPathTest {
         orchestrator = new PaymentOrchestrator(
                 catalog, factory, users, walletService, feeService, configService,
                 payments, transitions, inquiries, idempotencyRecords, auditRecorder,
-                txTemplate, new ObjectMapper(), clock, mock(ApplicationEventPublisher.class));
+                fraudChain, txTemplate, new ObjectMapper(), clock,
+                mock(ApplicationEventPublisher.class));
 
         userId = UUID.randomUUID();
         customer = new Customer();
@@ -126,11 +131,8 @@ class PaymentOrchestratorHappyPathTest {
                 new InputField(service, "meterNumber", "TEXT", true,
                         "^(EL-[0-9]{4}|[0-9]{8,12})$")));
         when(factory.getAdapter(biller)).thenReturn(adapter);
-        when(configService.getMoney("limit.payment.min")).thenReturn(Money.egp("5.00"));
-        when(configService.getMoney("limit.payment.max")).thenReturn(Money.egp("10000.00"));
-        when(configService.getMoney("limit.daily.basic")).thenReturn(Money.egp("5000.00"));
-        when(payments.sumCustomerAmountSince(eq(userId), any(), anyCollection()))
-                .thenReturn(BigDecimal.ZERO);
+        // Limits, daily total and velocity now live in the fraud chain: PASS by default.
+        when(fraudChain.check(any(Payment.class))).thenReturn(FraudResult.pass());
     }
 
     @Test
@@ -204,9 +206,11 @@ class PaymentOrchestratorHappyPathTest {
         assertThat(response.fee()).isEqualByComparingTo("2.50");
         assertThat(response.total()).isEqualByComparingTo("253.00");
 
-        InOrder order = inOrder(adapter, feeService, walletService, auditRecorder);
-        order.verify(adapter).inquire(any(BillerRequest.class));
+        // fee -> fraud chain -> biller inquiry -> hold -> biller pay -> convert -> fee income -> audit
+        InOrder order = inOrder(adapter, feeService, fraudChain, walletService, auditRecorder);
         order.verify(feeService).feeFor(serviceId, Money.egp("250.50"));
+        order.verify(fraudChain).check(any(Payment.class));
+        order.verify(adapter).inquire(any(BillerRequest.class));
         order.verify(walletService).holdFunds(wallet.getId(), paymentId, Money.egp("253.00"));
         order.verify(adapter).pay(any(BillerRequest.class));
         order.verify(walletService).convertHold(holdId);
@@ -216,9 +220,12 @@ class PaymentOrchestratorHappyPathTest {
     }
 
     @Test
-    void rejectsWhenDailyLimitExceededBeforeHoldingFunds() {
-        when(payments.sumCustomerAmountSince(eq(userId), any(), anyCollection()))
-                .thenReturn(new BigDecimal("4900.00"));
+    void fraudRejectionIsSavedAsRejectedAndNeverHoldsFundsOrCallsTheBiller() {
+        String reason = "Daily limit of 5,000.00 EGP exceeded for a basic account"
+                + " (already paid 4,900.00 today)";
+        when(feeService.feeFor(serviceId, Money.egp("100.01"))).thenReturn(Money.egp("2.50"));
+        when(fraudChain.check(any(Payment.class))).thenReturn(FraudResult.reject(reason));
+        when(payments.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         assertThatThrownBy(() -> orchestrator.payBill(
                 userId,
@@ -226,8 +233,37 @@ class PaymentOrchestratorHappyPathTest {
                         Map.of("meterNumber", "EL-1001")),
                 "idem-2"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Daily payment limit");
+                .hasMessage(reason);
 
+        // the rejected payment is persisted: INITIATED -> REJECTED, two transition rows
+        ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
+        verify(payments, times(2)).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getStatus()).isEqualTo(PaymentStatus.REJECTED);
+        verify(transitions, times(2)).save(any(PaymentStatusTransition.class));
+
+        verify(walletService, never()).holdFunds(any(), any(), any());
+        verify(adapter, never()).inquire(any());
+        verify(adapter, never()).pay(any());
+        verify(idempotencyRecords, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void blockedAccountReachesTheFraudChainAndIsRejectedWithItsReason() {
+        customer.setStatus(AccountStatus.BLOCKED);
+        String reason = "Account is blocked. Please contact support";
+        when(feeService.feeFor(serviceId, Money.egp("50.00"))).thenReturn(Money.egp("2.50"));
+        when(fraudChain.check(any(Payment.class))).thenReturn(FraudResult.reject(reason));
+        when(payments.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> orchestrator.payBill(
+                userId,
+                new CreatePaymentRequest(serviceId, new BigDecimal("50.00"),
+                        Map.of("meterNumber", "EL-1001")),
+                "idem-blocked"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(reason);
+
+        verify(fraudChain).check(any(Payment.class));
         verify(walletService, never()).holdFunds(any(), any(), any());
         verify(adapter, never()).pay(any());
     }
@@ -242,6 +278,7 @@ class PaymentOrchestratorHappyPathTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("meterNumber");
 
+        verify(fraudChain, never()).check(any());
         verify(adapter, never()).inquire(any());
         verify(walletService, never()).holdFunds(any(), any(), any());
     }
@@ -271,7 +308,7 @@ class PaymentOrchestratorHappyPathTest {
         PaymentOrchestrator javaTimeOrchestrator = new PaymentOrchestrator(
                 catalog, factory, users, walletService, feeService, configService,
                 payments, transitions, inquiries, idempotencyRecords, auditRecorder,
-                noopTx, mapper, clock, mock(ApplicationEventPublisher.class));
+                fraudChain, noopTx, mapper, clock, mock(ApplicationEventPublisher.class));
 
         CreatePaymentRequest req = new CreatePaymentRequest(
                 serviceId, new BigDecimal("250.50"), Map.of("meterNumber", "EL-1001"));
@@ -324,6 +361,7 @@ class PaymentOrchestratorHappyPathTest {
         PaymentResponse replayed = javaTimeOrchestrator.payBill(userId, req, "idem-replay");
         assertThat(replayed).isEqualTo(cached);
         verify(adapter).pay(any()); // Still only 1 call total
+        verify(fraudChain, times(1)).check(any()); // the replay never reaches the chain
 
         // Different amount with same key -> 409 Conflict
         CreatePaymentRequest differentParams = new CreatePaymentRequest(
@@ -345,6 +383,7 @@ class PaymentOrchestratorHappyPathTest {
                 "idem-inflight"))
                 .isInstanceOf(IdempotencyConflictException.class);
 
+        verify(fraudChain, never()).check(any());
         verify(walletService, never()).holdFunds(any(), any(), any());
         verify(adapter, never()).pay(any());
     }

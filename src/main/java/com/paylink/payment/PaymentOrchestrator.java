@@ -5,10 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.ConfigService;
 import com.paylink.account.AccountStatus;
 import com.paylink.account.Agent;
-import com.paylink.account.Customer;
 import com.paylink.account.User;
 import com.paylink.account.UserRepository;
-import com.paylink.account.VerificationLevel;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
@@ -20,6 +18,8 @@ import com.paylink.catalog.BillerService;
 import com.paylink.catalog.InputField;
 import com.paylink.exceptions.IdempotencyConflictException;
 import com.paylink.fees.FeeService;
+import com.paylink.fraud.FraudResult;
+import com.paylink.fraud.FraudRuleChain;
 import com.paylink.payment.dto.BillInquiryRequest;
 import com.paylink.payment.dto.BillInquiryResponse;
 import com.paylink.payment.dto.CreatePaymentRequest;
@@ -33,9 +33,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -58,9 +55,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class PaymentOrchestrator {
 
-    private static final EnumSet<PaymentStatus> EXCLUDED_FROM_DAILY_LIMIT =
-            EnumSet.of(PaymentStatus.REJECTED, PaymentStatus.FAILED, PaymentStatus.REFUNDED);
-
     private final BillerCatalogService billerCatalog;
     private final BillerAdapterFactory adapterFactory;
     private final UserRepository users;
@@ -72,6 +66,7 @@ public class PaymentOrchestrator {
     private final BillInquiryRepository inquiries;
     private final IdempotencyRecordRepository idempotencyRecords;
     private final AuditRecorder auditRecorder;
+    private final FraudRuleChain fraudRuleChain;
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -82,7 +77,7 @@ public class PaymentOrchestrator {
             BillerCatalogService billerCatalog,
             BillerAdapterFactory adapterFactory) {
         this(billerCatalog, adapterFactory, null, null, null, null, null,
-                null, null, null, null, null, null, Clock.systemUTC(), null);
+                null, null, null, null, null, null, null, Clock.systemUTC(), null);
     }
 
     /** Full Spring constructor for end-to-end inquiry and payment orchestration. */
@@ -99,6 +94,7 @@ public class PaymentOrchestrator {
             BillInquiryRepository inquiries,
             IdempotencyRecordRepository idempotencyRecords,
             AuditRecorder auditRecorder,
+            FraudRuleChain fraudRuleChain,
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
             Clock clock,
@@ -116,6 +112,7 @@ public class PaymentOrchestrator {
         this.inquiries = inquiries;
         this.idempotencyRecords = idempotencyRecords;
         this.auditRecorder = auditRecorder;
+        this.fraudRuleChain = fraudRuleChain;
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
@@ -181,8 +178,8 @@ public class PaymentOrchestrator {
 
     /**
      * Executes the happy-path bill payment with idempotency protection:
-     * idempotency check -> limits -> inquiry -> fee -> (hold + key in one TX) ->
-     * biller -> complete + fee income + audit + cache result (FR-9, FR-10, FR-12).
+     * idempotency check -> fraud chain -> inquiry -> fee -> (hold + key in one TX) ->
+     * biller -> complete + fee income + audit + cache result (FR-9, FR-10, FR-12, FR-18, FR-19).
      */
     public PaymentResponse payBill(
             UUID userId, CreatePaymentRequest request, String idempotencyKey) {
@@ -205,14 +202,32 @@ public class PaymentOrchestrator {
             }
         }
 
-        User user = loadActiveUser(userId);
+        // The fraud chain decides on blocked accounts, so no "active" check here.
+        User user = loadUser(userId);
         walletService.requireWalletOwner(user);
         Wallet wallet = walletService.walletOfUser(userId);
 
         BillerService service = billerCatalog.requireActiveService(request.serviceId());
         Biller biller = service.getBiller();
         validateInputFields(service.getId(), request.inputFields());
-        validateLimits(user, service, amount);
+        validateServiceRange(service, amount);
+
+        // The fee depends only on service + amount. It is needed before the fraud check
+        // because a rejected payment is saved too (fee and total are NOT NULL columns).
+        Money fee = feeService.feeFor(service.getId(), amount);
+        Money total = amount.add(fee);
+        String serializedInputs = serializeJson(
+                request.inputFields(), "Failed to serialize inputFields");
+
+        // Fraud chain: blocked -> single limit -> daily limit -> velocity.
+        Payment candidate = buildPayment(
+                user, wallet, biller, service, amount, fee, total, serializedInputs,
+                "PAY-" + UUID.randomUUID());
+        FraudResult fraud = fraudRuleChain.check(candidate);
+        if (!fraud.passed()) {
+            persistRejected(candidate, fraud.reason());
+            throw new IllegalArgumentException(fraud.reason());
+        }
 
         BillerAdapter adapter = adapterFactory.getAdapter(biller);
         BillerResponse inquiry = adapter.inquire(new BillerRequest(
@@ -228,32 +243,14 @@ public class PaymentOrchestrator {
                             + inquiry.amountDue());
         }
 
-        Money fee = feeService.feeFor(service.getId(), amount);
-        Money total = amount.add(fee);
-        String paymentIdempotencyKey = providedKey != null
-                ? providedKey
-                : "PAY-" + UUID.randomUUID();
-        String serializedInputs = serializeJson(
-                request.inputFields(), "Failed to serialize inputFields");
+        // The client's idempotency key is attached only once the fraud check has passed.
+        candidate.setIdempotencyKey(
+                providedKey != null ? providedKey : "PAY-" + UUID.randomUUID());
 
         HeldPaymentContext held;
         try {
             held = txTemplate.execute(status -> {
-                Payment payment = new Payment(PaymentStatus.INITIATED);
-                payment.setReferenceCode("PAY-" + UUID.randomUUID());
-                payment.setCustomer(user);
-                if (user instanceof Agent agent) {
-                    payment.setAgent(agent);
-                }
-                payment.setWallet(wallet);
-                payment.setBiller(biller);
-                payment.setService(service);
-                payment.setAmount(amount.amount());
-                payment.setFeeAmount(fee.amount());
-                payment.setTotalAmount(total.amount());
-                payment.setInputValues(serializedInputs);
-                payment.setIdempotencyKey(paymentIdempotencyKey);
-                payment = payments.saveAndFlush(payment);
+                Payment payment = payments.saveAndFlush(candidate);
                 recordTransition(payment, null, PaymentStatus.INITIATED, "Payment initiated");
 
                 Hold hold = walletService.holdFunds(wallet.getId(), payment.getId(), total);
@@ -447,9 +444,13 @@ public class PaymentOrchestrator {
         }
     }
 
-    private User loadActiveUser(UUID userId) {
-        User user = users.findById(userId)
+    private User loadUser(UUID userId) {
+        return users.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
+    }
+
+    private User loadActiveUser(UUID userId) {
+        User user = loadUser(userId);
         if (user.getStatus() != AccountStatus.ACTIVE) {
             throw new IllegalStateException("Account is not active: " + user.getStatus());
         }
@@ -474,35 +475,46 @@ public class PaymentOrchestrator {
         }
     }
 
-    private void validateLimits(User user, BillerService service, Money amount) {
-        Money minSingle = configService.getMoney("limit.payment.min").max(service.minMoney());
-        Money maxSingle = configService.getMoney("limit.payment.max").min(service.maxMoney());
-        if (amount.isLessThan(minSingle) || amount.isGreaterThan(maxSingle)) {
+    /** Per-service min/max from the biller catalog. Global limits are in the fraud chain. */
+    private void validateServiceRange(BillerService service, Money amount) {
+        Money min = service.minMoney();
+        Money max = service.maxMoney();
+        if (amount.isLessThan(min) || amount.isGreaterThan(max)) {
             throw new IllegalArgumentException(
-                    "Payment amount " + amount + " must be between "
-                            + minSingle + " and " + maxSingle);
-        }
-
-        Money dailyLimit = resolveDailyLimit(user);
-        Instant startOfDay = LocalDate.now(clock).atStartOfDay(clock.getZone()).toInstant();
-        BigDecimal spentTodayRaw = payments.sumCustomerAmountSince(
-                user.getId(), startOfDay, EXCLUDED_FROM_DAILY_LIMIT);
-        Money spentToday = Money.of(
-                spentTodayRaw != null ? spentTodayRaw : BigDecimal.ZERO, Money.EGP);
-        if (spentToday.add(amount).isGreaterThan(dailyLimit)) {
-            throw new IllegalArgumentException(
-                    "Daily payment limit of " + dailyLimit + " exceeded");
+                    "Payment amount " + amount + " must be between " + min + " and " + max);
         }
     }
 
-    private Money resolveDailyLimit(User user) {
-        if (user instanceof Customer customer && customer.getDailyLimitOverride() != null) {
-            return Money.of(customer.getDailyLimitOverride(), Money.EGP);
+    private Payment buildPayment(
+            User user, Wallet wallet, Biller biller, BillerService service,
+            Money amount, Money fee, Money total, String serializedInputs,
+            String idempotencyKey) {
+        Payment payment = new Payment(PaymentStatus.INITIATED);
+        payment.setReferenceCode("PAY-" + UUID.randomUUID());
+        payment.setCustomer(user);
+        if (user instanceof Agent agent) {
+            payment.setAgent(agent);
         }
-        if (user.getVerificationLevel() == VerificationLevel.VERIFIED) {
-            return configService.getMoney("limit.daily.verified");
-        }
-        return configService.getMoney("limit.daily.basic");
+        payment.setWallet(wallet);
+        payment.setBiller(biller);
+        payment.setService(service);
+        payment.setAmount(amount.amount());
+        payment.setFeeAmount(fee.amount());
+        payment.setTotalAmount(total.amount());
+        payment.setInputValues(serializedInputs);
+        payment.setIdempotencyKey(idempotencyKey);
+        return payment;
+    }
+
+    /** Saves a fraud-rejected payment as INITIATED -> REJECTED. No money is held. */
+    private void persistRejected(Payment payment, String reason) {
+        txTemplate.executeWithoutResult(status -> {
+            Payment saved = payments.saveAndFlush(payment);
+            recordTransition(saved, null, PaymentStatus.INITIATED, "Payment initiated");
+            saved.reject();
+            recordTransition(saved, PaymentStatus.INITIATED, PaymentStatus.REJECTED, reason);
+            payments.saveAndFlush(saved);
+        });
     }
 
     private static void ensureSuccessfulInquiry(BillerResponse inquiry) {
@@ -573,7 +585,7 @@ public class PaymentOrchestrator {
         if (users == null || walletService == null || feeService == null
                 || configService == null || payments == null || transitions == null
                 || inquiries == null || idempotencyRecords == null || auditRecorder == null
-                || txTemplate == null || objectMapper == null || eventPublisher == null) {
+                || txTemplate == null || objectMapper == null) {
             throw new IllegalStateException(
                     "PaymentOrchestrator was constructed without full Spring dependencies");
         }
