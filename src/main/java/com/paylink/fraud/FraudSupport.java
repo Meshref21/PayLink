@@ -1,11 +1,12 @@
 package com.paylink.fraud;
 
 import com.paylink.account.Customer;
-import com.paylink.account.CustomerRepository;
 import com.paylink.payment.Payment;
 import com.paylink.shared.money.Money;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.Hibernate;
 
 /** Small helpers shared by the rules. */
 final class FraudSupport {
@@ -23,10 +24,12 @@ final class FraudSupport {
         return payment.getId() == null ? NIL : payment.getId();
     }
 
-    /** Loads the Customer behind the payment (Payment.customer is a lazy User reference). */
-    static Customer customerOf(Payment payment, CustomerRepository customers) {
-        return customers.findById(payment.getCustomer().getId())
-                .orElseThrow(() -> new IllegalStateException(
-                        "Payment " + payment.getId() + " does not belong to a customer account"));
+    /**
+     * The payer as a Customer, or empty when the payer is an agent or staff member.
+     * Payment.customer is typed User and may be a lazy proxy, so it is unwrapped first.
+     */
+    static Optional<Customer> customerOf(Payment payment) {
+        Object payer = Hibernate.unproxy(payment.getCustomer());
+        return payer instanceof Customer customer ? Optional.of(customer) : Optional.empty();
     }
 }

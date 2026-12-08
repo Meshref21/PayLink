@@ -1,6 +1,8 @@
 package com.paylink.fraud;
 
+import com.paylink.account.AccountStatus;
 import com.paylink.account.Customer;
+import com.paylink.account.User;
 import com.paylink.account.VerificationLevel;
 import com.paylink.payment.Payment;
 import com.paylink.payment.PaymentStatus;
@@ -17,10 +19,20 @@ final class FraudFixtures {
         return c;
     }
 
-    static Payment payment(Customer customer, String amount) {
+    /** A payer that is not a Customer (stands in for an agent or staff member). */
+    static User nonCustomer() {
+        User u = new User() {};
+        u.setId(UUID.randomUUID());
+        u.setStatus(AccountStatus.ACTIVE);
+        u.setVerificationLevel(VerificationLevel.BASIC);
+        return u;
+    }
+
+    static Payment payment(User payer, String amount) {
         Payment p = new Payment(PaymentStatus.INITIATED);
         p.setId(UUID.randomUUID());
-        p.setCustomer(customer);
+        p.setReferenceCode("PAY-" + p.getId());
+        p.setCustomer(payer);
         p.setAmount(new BigDecimal(amount));
         return p;
     }

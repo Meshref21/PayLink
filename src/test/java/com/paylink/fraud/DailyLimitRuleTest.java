@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.paylink.ConfigService;
+import com.paylink.account.Customer;
 import com.paylink.account.VerificationLevel;
 import com.paylink.payment.Payment;
 import com.paylink.payment.PaymentRepository;
@@ -108,7 +109,7 @@ class DailyLimitRuleTest {
     }
 
     @Test
-    void rejectedAndFailedPaymentsAreNotCounted() {
+    void rejectedFailedAndRefundedPaymentsAreNotCounted() {
         Payment p = payment(VerificationLevel.BASIC, "100.00");
         alreadyPaid(p, CAIRO_MIDNIGHT, "0.00");
 
@@ -117,6 +118,31 @@ class DailyLimitRuleTest {
         verify(payments).sumCustomerAmountSinceExcluding(
                 eq(p.getCustomer().getId()), eq(CAIRO_MIDNIGHT), eq(p.getId()),
                 argThat(s -> Set.copyOf(s).equals(
-                        Set.of(PaymentStatus.REJECTED, PaymentStatus.FAILED))));
+                        Set.of(PaymentStatus.REJECTED, PaymentStatus.FAILED,
+                                PaymentStatus.REFUNDED))));
+    }
+
+    @Test
+    void customerOverrideReplacesTheLevelLimit() {
+        Customer c = FraudFixtures.customer(VerificationLevel.BASIC);
+        c.setDailyLimitOverride(new BigDecimal("7000.00"));
+        Payment p = FraudFixtures.payment(c, "200.01");
+        alreadyPaid(p, CAIRO_MIDNIGHT, "6800.00");
+
+        FraudResult result = ruleAt(NOON_CAIRO).check(p);
+
+        assertThat(result.passed()).isFalse();
+        assertThat(result.reason()).isEqualTo(
+                "Daily limit of 7,000.00 EGP exceeded for this account"
+                        + " (already paid 6,800.00 today)");
+    }
+
+    @Test
+    void nonCustomerPayerUsesTheLevelLimit() {
+        var agent = FraudFixtures.nonCustomer();
+        Payment p = FraudFixtures.payment(agent, "200.00");
+        alreadyPaid(p, CAIRO_MIDNIGHT, "4800.00");
+
+        assertThat(ruleAt(NOON_CAIRO).check(p).passed()).isTrue();
     }
 }

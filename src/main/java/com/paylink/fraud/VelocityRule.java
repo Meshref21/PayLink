@@ -8,6 +8,7 @@ import com.paylink.payment.PaymentRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
@@ -35,7 +36,12 @@ public class VelocityRule implements FraudRule {
 
     @Override
     public FraudResult check(Payment payment) {
-        Customer customer = FraudSupport.customerOf(payment, customers);
+        Optional<Customer> found = FraudSupport.customerOf(payment);
+        if (found.isEmpty()) {
+            return FraudResult.pass(); // agents/staff: nowhere to store a temporary block
+        }
+        Customer customer = found.get();
+
         Instant now = clock.instant();
         int max = config.getInt("velocity.max_payments");
         int windowSeconds = config.getInt("velocity.window_seconds");

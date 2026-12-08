@@ -1,7 +1,9 @@
 package com.paylink.fraud;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,7 +17,6 @@ import com.paylink.payment.PaymentRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,13 +38,13 @@ class VelocityRuleTest {
 
     @BeforeEach
     void setUp() {
-        when(config.getInt("velocity.max_payments")).thenReturn(5);
-        when(config.getInt("velocity.window_seconds")).thenReturn(60);
-        when(config.getInt("velocity.block_minutes")).thenReturn(10);
+        // lenient: the non-customer test returns before reading any config
+        lenient().when(config.getInt("velocity.max_payments")).thenReturn(5);
+        lenient().when(config.getInt("velocity.window_seconds")).thenReturn(60);
+        lenient().when(config.getInt("velocity.block_minutes")).thenReturn(10);
 
         customer = FraudFixtures.customer(VerificationLevel.BASIC);
         payment = FraudFixtures.payment(customer, "100.00");
-        when(customers.findById(customer.getId())).thenReturn(Optional.of(customer));
 
         rule = new VelocityRule(payments, customers, config, Clock.fixed(NOW, ZoneOffset.UTC));
     }
@@ -94,5 +95,13 @@ class VelocityRuleTest {
         // payments older than now-60s are not counted: that is the 'since' passed to the query
         verify(payments).countCustomerPaymentsSince(
                 customer.getId(), NOW.minusSeconds(60), payment.getId());
+    }
+
+    @Test
+    void nonCustomerPayerIsNotRateLimited() {
+        Payment agentPayment = FraudFixtures.payment(FraudFixtures.nonCustomer(), "100.00");
+
+        assertThat(rule.check(agentPayment).passed()).isTrue();
+        verify(payments, never()).countCustomerPaymentsSince(any(), any(), any());
     }
 }

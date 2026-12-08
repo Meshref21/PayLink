@@ -26,7 +26,7 @@ class FraudRuleOrderTest {
                 new VelocityRule(payments, customers, config, clock),
                 new DailyLimitRule(payments, config, clock),
                 new SinglePaymentLimitRule(config),
-                new BlockedAccountRule(customers, clock)));
+                new BlockedAccountRule(clock)));
 
         AnnotationAwareOrderComparator.sort(rules);
 

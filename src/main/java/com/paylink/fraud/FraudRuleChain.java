@@ -24,9 +24,9 @@ public class FraudRuleChain {
         for (FraudRule rule : rules) {
             FraudResult result = rule.check(payment);
             if (!result.passed()) {
-                // ASSUMED AuditRecorder signature: replace with the real one
-                auditRecorder.record("SYSTEM", "FRAUD_REJECT", "PAYMENT",
-                        String.valueOf(payment.getId()), rule.name() + ": " + result.reason());
+                auditRecorder.record("SYSTEM", "FRAUD_REJECT",
+                        rule.name() + ": " + result.reason(),
+                        "PAYMENT", payment.getReferenceCode());
                 return result;
             }
         }

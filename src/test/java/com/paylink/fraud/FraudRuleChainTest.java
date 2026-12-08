@@ -57,13 +57,13 @@ class FraudRuleChainTest {
     }
 
     @Test
-    void rejectionIsAuditedWithRuleNamePaymentIdAndReason() {
+    void rejectionIsAuditedWithRuleNameReasonAndPaymentReference() {
         var chain = new FraudRuleChain(List.of(rule("B", FraudResult.reject("B said no"))), audit);
 
         chain.check(payment);
 
-        // ASSUMED AuditRecorder signature: replace with the real one
-        verify(audit).record("SYSTEM", "FRAUD_REJECT", "PAYMENT",
-                payment.getId().toString(), "B: B said no");
+        // real signature: record(who, action, why, entityType, entityId)
+        verify(audit).record("SYSTEM", "FRAUD_REJECT", "B: B said no",
+                "PAYMENT", payment.getReferenceCode());
     }
 }
