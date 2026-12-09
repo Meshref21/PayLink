@@ -1,9 +1,15 @@
 package com.paylink.payment;
 
+import com.paylink.ConfigService;
+import com.paylink.account.Agent;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
 import com.paylink.biller.BillerResponse;
+import com.paylink.shared.money.Money;
+import com.paylink.wallet.HoldRepository;
+import com.paylink.wallet.WalletService;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -24,6 +30,9 @@ public class RetryCommand {
     private final PaymentStatusTransitionRepository transitions;
     private final BillerAdapterFactory adapterFactory;
     private final AuditRecorder auditRecorder;
+    private final WalletService walletService;
+    private final HoldRepository holdRepository;
+    private final ConfigService configService;
     private final TransactionTemplate txTemplate;
 
     public RetryCommand(
@@ -34,12 +43,30 @@ public class RetryCommand {
             BillerAdapterFactory adapterFactory,
             AuditRecorder auditRecorder,
             TransactionTemplate txTemplate) {
+        this(paymentId, attempt, payments, transitions, adapterFactory, auditRecorder,
+                null, null, null, txTemplate);
+    }
+
+    public RetryCommand(
+            UUID paymentId,
+            int attempt,
+            PaymentRepository payments,
+            PaymentStatusTransitionRepository transitions,
+            BillerAdapterFactory adapterFactory,
+            AuditRecorder auditRecorder,
+            WalletService walletService,
+            HoldRepository holdRepository,
+            ConfigService configService,
+            TransactionTemplate txTemplate) {
         this.paymentId = paymentId;
         this.attempt = attempt;
         this.payments = payments;
         this.transitions = transitions;
         this.adapterFactory = adapterFactory;
         this.auditRecorder = auditRecorder;
+        this.walletService = walletService;
+        this.holdRepository = holdRepository;
+        this.configService = configService;
         this.txTemplate = txTemplate;
     }
 
@@ -78,22 +105,79 @@ public class RetryCommand {
             return Outcome.SKIPPED;
         }
 
-        PaymentStatus to;
         String reason;
         if (outcome == Outcome.CONFIRMED) {
+            reason = "Biller confirmed on re-query " + attempt + ": "
+                    + answer.billerTransactionId();
             payment.complete();
-            to = PaymentStatus.COMPLETED;
-            reason = "Biller confirmed on re-query " + attempt + ": " + answer.billerTransactionId();
+            transitions.save(new PaymentStatusTransition(
+                    payment, PaymentStatus.UNKNOWN, PaymentStatus.COMPLETED, reason));
+            payments.saveAndFlush(payment);
+
+            if (walletService != null && holdRepository != null) {
+                UUID holdId = holdRepository.findByPaymentId(paymentId)
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Hold for retried payment " + paymentId + " not found"))
+                        .getId();
+                walletService.convertHold(holdId);
+
+                if (payment.getFeeAmount() != null) {
+                    Money fee = payment.getFeeAmountMoney();
+                    if (fee.isPositive()) {
+                        walletService.recordFeeIncome(
+                                payment.getId(), fee,
+                                "Service fee for retried payment " + payment.getReferenceCode());
+                        if (payment.getAgent() != null) {
+                            Money commission = fee.multiply(resolveAgentCommissionRate(payment));
+                            if (commission.isPositive()) {
+                                walletService.creditCommission(
+                                        payment.getWallet().getId(), payment.getId(), commission,
+                                        "Agent commission for retried payment "
+                                                + payment.getReferenceCode());
+                            }
+                        }
+                    }
+                }
+            }
         } else {
-            payment.fail();
-            to = PaymentStatus.FAILED;
             reason = "Biller refused on re-query " + attempt + ": " + answer.message();
+            payment.fail();
+            transitions.save(new PaymentStatusTransition(
+                    payment, PaymentStatus.UNKNOWN, PaymentStatus.FAILED, reason));
+            payments.saveAndFlush(payment);
+
+            if (walletService != null && holdRepository != null) {
+                UUID holdId = holdRepository.findByPaymentId(paymentId)
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Hold for retried payment " + paymentId + " not found"))
+                        .getId();
+                walletService.releaseHold(holdId);
+
+                payment.refund();
+                transitions.save(new PaymentStatusTransition(
+                        payment, PaymentStatus.FAILED, PaymentStatus.REFUNDED,
+                        "Hold released after refused retry; funds refunded"));
+                payments.saveAndFlush(payment);
+            }
         }
-        transitions.save(new PaymentStatusTransition(payment, PaymentStatus.UNKNOWN, to, reason));
-        payments.saveAndFlush(payment);
         auditRecorder.record("SYSTEM", "PAYMENT_RETRY_" + outcome, reason,
                 "PAYMENT", payment.getReferenceCode());
         return outcome;
+    }
+
+    private BigDecimal resolveAgentCommissionRate(Payment payment) {
+        try {
+            if (configService != null) {
+                return configService.getDecimal("commission.agent.percentage");
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to the Agent entity or the default 40% rate.
+        }
+        if (payment.getAgent() instanceof Agent agent
+                && agent.getCommissionRate() != null) {
+            return agent.getCommissionRate();
+        }
+        return new BigDecimal("0.40");
     }
 
     private static Outcome classify(BillerResponse answer) {

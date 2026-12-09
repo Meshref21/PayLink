@@ -104,10 +104,30 @@ public class ElectroCoAdapter implements BillerAdapter {
 
     @Override
     public BillerResponse queryStatus(String reference) {
-        return new BillerResponse(
-                reference, null, "UNAVAILABLE",
-                "ElectroCo status queries are not supported by this contract",
-                false);
+        try {
+            ElectroCoPaymentResponse result = restClient.get()
+                    .uri("/api/electroco/payments/{reference}", reference)
+                    .retrieve()
+                    .body(ElectroCoPaymentResponse.class);
+
+            if (result == null) {
+                return new BillerResponse(reference, null, "UNAVAILABLE",
+                        "ElectroCo returned an empty status response", false);
+            }
+            return new BillerResponse(reference, result.transactionId(), result.status(),
+                    "ElectroCo payment " + result.status().toLowerCase(), false);
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 404) {
+                // no record (yet): NOT a refusal, the payment may still be in flight
+                return new BillerResponse(reference, null, "NOT_FOUND",
+                        "ElectroCo has no record of " + reference, false);
+            }
+            return new BillerResponse(reference, null, "UNAVAILABLE",
+                    "ElectroCo status query failed: " + exception.getStatusText(), false);
+        } catch (ResourceAccessException exception) {
+            return new BillerResponse(reference, null, "TIMED_OUT",
+                    "ElectroCo request timed out", true);
+        }
     }
 
     private static BillerResponse unavailable(BillerRequest request, String message) {

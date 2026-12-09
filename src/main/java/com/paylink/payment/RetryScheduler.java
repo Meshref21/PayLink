@@ -2,6 +2,8 @@ package com.paylink.payment;
 
 import com.paylink.ConfigService;
 import com.paylink.audit.AuditRecorder;
+import com.paylink.wallet.HoldRepository;
+import com.paylink.wallet.WalletService;
 import com.paylink.biller.BillerAdapterFactory;
 import java.time.Clock;
 import java.time.Duration;
@@ -9,6 +11,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -31,6 +34,8 @@ public class RetryScheduler {
     private final BillerAdapterFactory adapterFactory;
     private final AuditRecorder auditRecorder;
     private final ConfigService config;
+    private final WalletService walletService;
+    private final HoldRepository holdRepository;
     private final Clock clock;
     private final TransactionTemplate txTemplate;
 
@@ -42,11 +47,28 @@ public class RetryScheduler {
             ConfigService config,
             Clock clock,
             TransactionTemplate txTemplate) {
+        this(payments, transitions, adapterFactory, auditRecorder, config,
+                null, null, clock, txTemplate);
+    }
+
+    @Autowired
+    public RetryScheduler(
+            PaymentRepository payments,
+            PaymentStatusTransitionRepository transitions,
+            BillerAdapterFactory adapterFactory,
+            AuditRecorder auditRecorder,
+            ConfigService config,
+            WalletService walletService,
+            HoldRepository holdRepository,
+            Clock clock,
+            TransactionTemplate txTemplate) {
         this.payments = payments;
         this.transitions = transitions;
         this.adapterFactory = adapterFactory;
         this.auditRecorder = auditRecorder;
         this.config = config;
+        this.walletService = walletService;
+        this.holdRepository = holdRepository;
         this.clock = clock;
         this.txTemplate = txTemplate;
     }
@@ -73,11 +95,20 @@ public class RetryScheduler {
         }
     }
 
-    private void runAttempt(UUID paymentId, int attempt) {
+    /** Runs one re-query immediately for administrative reconciliation/testing. */
+    public RetryCommand.Outcome runNow(UUID paymentId, int attempt) {
+        if (attempt < 1) {
+            throw new IllegalArgumentException("Retry attempt must be at least 1");
+        }
+        return runAttempt(paymentId, attempt);
+    }
+
+    private RetryCommand.Outcome runAttempt(UUID paymentId, int attempt) {
         RetryCommand.Outcome outcome;
         try {
             outcome = new RetryCommand(paymentId, attempt, payments, transitions,
-                    adapterFactory, auditRecorder, txTemplate).execute();
+                    adapterFactory, auditRecorder, walletService, holdRepository,
+                    config, txTemplate).execute();
         } catch (RuntimeException e) {
             log.warn("Re-query {} of payment {} failed", attempt, paymentId, e);
             outcome = RetryCommand.Outcome.NO_ANSWER; // counts as an attempt, so it can't loop forever
@@ -92,6 +123,7 @@ public class RetryScheduler {
             p.setNextRetryAt(next); // null = nothing more planned
             payments.save(p);
         }));
+        return outcome;
     }
 
     /** Delay before the given attempt (1-based) from "retry.unknown.delays_minutes", e.g. "1,5,15". */

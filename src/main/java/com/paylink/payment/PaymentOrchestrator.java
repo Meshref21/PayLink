@@ -79,13 +79,37 @@ public class PaymentOrchestrator {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final ApplicationEventPublisher eventPublisher;
+    private final RetryScheduler retryScheduler;
 
     /** Low-level routing constructor retained for direct adapter-routing tests. */
     public PaymentOrchestrator(
             BillerCatalogService billerCatalog,
             BillerAdapterFactory adapterFactory) {
         this(billerCatalog, adapterFactory, null, null, null, null, null,
-                null, null, null, null, null, null, null, Clock.systemUTC(), null);
+                null, null, null, null, null, null, null, Clock.systemUTC(), null, null);
+    }
+
+    /** Existing full constructor retained for direct unit tests. */
+    public PaymentOrchestrator(
+            BillerCatalogService billerCatalog,
+            BillerAdapterFactory adapterFactory,
+            UserRepository users,
+            WalletService walletService,
+            FeeService feeService,
+            ConfigService configService,
+            PaymentRepository payments,
+            PaymentStatusTransitionRepository transitions,
+            BillInquiryRepository inquiries,
+            IdempotencyRecordRepository idempotencyRecords,
+            AuditRecorder auditRecorder,
+            FraudRuleChain fraudRuleChain,
+            TransactionTemplate txTemplate,
+            ObjectMapper objectMapper,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
+        this(billerCatalog, adapterFactory, users, walletService, feeService, configService,
+                payments, transitions, inquiries, idempotencyRecords, auditRecorder,
+                fraudRuleChain, txTemplate, objectMapper, clock, eventPublisher, null);
     }
 
     /** Full Spring constructor for end-to-end inquiry and payment orchestration. */
@@ -106,7 +130,8 @@ public class PaymentOrchestrator {
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
             Clock clock,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            RetryScheduler retryScheduler) {
         this.billerCatalog = Objects.requireNonNull(
                 billerCatalog, "billerCatalog must not be null");
         this.adapterFactory = Objects.requireNonNull(
@@ -125,6 +150,7 @@ public class PaymentOrchestrator {
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.eventPublisher = eventPublisher;
+        this.retryScheduler = retryScheduler;
     }
 
     public BillerResponse inquire(BillerRequest request) {
@@ -324,6 +350,9 @@ public class PaymentOrchestrator {
                             "Payment to " + biller.getCode() + " timed out: " + reason,
                             "PAYMENT",
                             managed.getReferenceCode());
+                    if (retryScheduler != null) {
+                        retryScheduler.schedulePayment(managed.getId());
+                    }
                 }
                 PaymentResponse response = toPaymentResponse(managed);
                 updateIdempotencyResult(providedKey, response);

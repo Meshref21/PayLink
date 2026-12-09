@@ -8,11 +8,16 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.paylink.ConfigService;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
 import com.paylink.biller.BillerResponse;
 import com.paylink.catalog.Biller;
+import com.paylink.wallet.Hold;
+import com.paylink.wallet.HoldRepository;
+import com.paylink.wallet.WalletService;
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +36,10 @@ class RetryCommandTest {
     private final BillerAdapterFactory factory = mock(BillerAdapterFactory.class);
     private final BillerAdapter adapter = mock(BillerAdapter.class);
     private final AuditRecorder audit = mock(AuditRecorder.class);
+    private final WalletService walletService = mock(WalletService.class);
+    private final HoldRepository holds = mock(HoldRepository.class);
+    private final ConfigService config = mock(ConfigService.class);
+    private final Hold hold = new Hold();
 
     private final Biller biller = new Biller("ElectroCo", "ELECTROCO");
     private Payment payment;
@@ -51,14 +60,20 @@ class RetryCommandTest {
         payment.setId(UUID.randomUUID());
         payment.setReferenceCode("PAY-1");
         payment.setBiller(biller);
+        payment.setFeeAmount(new BigDecimal("2.50"));
+
+        hold.setId(UUID.randomUUID());
+        hold.setPaymentId(payment.getId());
 
         when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
         when(payments.findByIdForUpdate(payment.getId())).thenReturn(Optional.of(payment));
         when(factory.getAdapter(biller)).thenReturn(adapter);
+        when(holds.findByPaymentId(payment.getId())).thenReturn(Optional.of(hold));
     }
 
     private RetryCommand command() {
-        return new RetryCommand(payment.getId(), 1, payments, transitions, factory, audit, noopTx());
+        return new RetryCommand(payment.getId(), 1, payments, transitions, factory, audit,
+                walletService, holds, config, noopTx());
     }
 
     private void biller(String status, boolean timedOut) {
@@ -73,19 +88,25 @@ class RetryCommandTest {
         assertThat(command().execute()).isEqualTo(RetryCommand.Outcome.CONFIRMED);
 
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
+        verify(walletService).convertHold(hold.getId());
+        verify(walletService).recordFeeIncome(
+                org.mockito.ArgumentMatchers.eq(payment.getId()),
+                any(com.paylink.shared.money.Money.class),
+                org.mockito.ArgumentMatchers.contains("retried payment"));
         verify(transitions).save(any(PaymentStatusTransition.class));
         verify(audit).record(any(), any(), any(), any(), any());
         verify(adapter, never()).pay(any());
     }
 
     @Test
-    void refusedMovesUnknownToFailed() {
+    void refusedMovesUnknownToFailedAndRefunded() {
         biller("REFUSED", false);
 
         assertThat(command().execute()).isEqualTo(RetryCommand.Outcome.REFUSED);
 
-        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
-        verify(transitions).save(any(PaymentStatusTransition.class));
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        verify(walletService).releaseHold(hold.getId());
+        verify(transitions, times(2)).save(any(PaymentStatusTransition.class));
         verify(adapter, never()).pay(any());
     }
 
