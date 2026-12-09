@@ -21,6 +21,7 @@
 
   <properties>
     <java.version>21</java.version>
+    <jacoco.minimum>0.30</jacoco.minimum>
   </properties>
 
   <dependencies>
@@ -137,6 +138,72 @@
         </configuration>
       </plugin>
 
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>0.8.14</version>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+            <configuration>
+              <excludes>
+                <exclude>com/paylink/PayLinkApplication</exclude>
+                <exclude>com/paylink/**/*Controller</exclude>
+                <exclude>com/paylink/**/dto/*</exclude>
+                <exclude>com/paylink/**/*Request</exclude>
+                <exclude>com/paylink/**/*Response</exclude>
+                <exclude>com/paylink/**/*Config</exclude>
+                <exclude>com/paylink/**/*Configuration</exclude>
+                <exclude>com/paylink/config/SecurityConfig</exclude>
+                <exclude>com/paylink/exceptions/ApiExceptionHandler</exclude>
+              </excludes>
+            </configuration>
+          </execution>
+          <execution>
+            <id>check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <excludes>
+                <exclude>com/paylink/PayLinkApplication</exclude>
+                <exclude>com/paylink/**/*Controller</exclude>
+                <exclude>com/paylink/**/dto/*</exclude>
+                <exclude>com/paylink/**/*Request</exclude>
+                <exclude>com/paylink/**/*Response</exclude>
+                <exclude>com/paylink/**/*Config</exclude>
+                <exclude>com/paylink/**/*Configuration</exclude>
+                <exclude>com/paylink/config/SecurityConfig</exclude>
+                <exclude>com/paylink/exceptions/ApiExceptionHandler</exclude>
+              </excludes>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>${jacoco.minimum}</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
       <!-- Checkstyle: run with "mvn checkstyle:check" -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -153,6 +220,7 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
+          <argLine>@{argLine}</argLine>
           <includes>
             <include>**/*Test.java</include>
             <include>**/*Tests.java</include>
