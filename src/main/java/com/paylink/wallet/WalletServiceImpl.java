@@ -3,12 +3,13 @@ package com.paylink.wallet;
 import com.paylink.account.Role;
 import com.paylink.account.User;
 import com.paylink.account.UserRepository;
-import com.paylink.shared.money.Money;
-import java.time.Instant;
-import java.util.UUID;
 import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.exceptions.WalletNotFoundException;
 import com.paylink.exceptions.WalletNotPermittedException;
+import com.paylink.shared.money.Money;
+import jakarta.persistence.EntityManager;
+import java.time.Instant;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,9 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Ledger-based implementation of {@link WalletService}. Every method runs in one
  * database transaction so a balance change and its ledger entry cannot diverge.
  *
- * <p>Concurrency (pessimistic wallet-row locking, hard case 4) is hardened in week 2
- * (plan task W2.6); the balance re-check inside {@link #holdFunds} is the invariant
- * that locking will guard.</p>
+ * <p>Hold placement and resolution lock the wallet row before reading or changing
+ * holds and ledger entries, serializing concurrent balance changes and resolutions.</p>
  *
  * <p>Audit integration point: once Pair 1's AuditRecorder exists, topUp/release/
  * convert should write one audit row each (FR-25) — the hook goes next to each
@@ -33,16 +33,19 @@ public class WalletServiceImpl implements WalletService {
   private final LedgerEntryRepository ledger;
   private final HoldRepository holds;
   private final UserRepository users;
+  private final EntityManager entityManager;
 
   public WalletServiceImpl(
       WalletRepository wallets,
       LedgerEntryRepository ledger,
       HoldRepository holds,
-      UserRepository users) {
+      UserRepository users,
+      EntityManager entityManager) {
     this.wallets = wallets;
     this.ledger = ledger;
     this.holds = holds;
     this.users = users;
+    this.entityManager = entityManager;
   }
 
   @Override
@@ -102,7 +105,7 @@ public class WalletServiceImpl implements WalletService {
   @Transactional
   public Hold holdFunds(UUID walletId, UUID paymentId, Money amount) {
     requirePositive(amount);
-    Wallet wallet = getWallet(walletId);
+    Wallet wallet = getWalletForUpdate(walletId);
     requireWalletCurrency(wallet, amount);
     Money available = balanceOf(wallet, BalanceBucket.AVAILABLE);
     if (!available.isGreaterThanOrEqual(amount)) {
@@ -145,10 +148,14 @@ public class WalletServiceImpl implements WalletService {
   @Override
   @Transactional
   public void releaseHold(UUID holdId) {
-    Hold hold = requireActiveHold(holdId);
+    Wallet wallet = lockWalletForHold(holdId);
+    Hold hold = getHold(holdId);
+    if (hold.getStatus() != HoldStatus.ACTIVE) {
+      return;
+    }
     ledger.save(
         newEntry(
-            hold.getWallet(),
+            wallet,
             hold,
             hold.getPaymentId(),
             LedgerEntryType.HOLD_RELEASED,
@@ -158,7 +165,7 @@ public class WalletServiceImpl implements WalletService {
             "Hold released for payment " + hold.getPaymentId()));
     ledger.save(
         newEntry(
-            hold.getWallet(),
+            wallet,
             hold,
             hold.getPaymentId(),
             LedgerEntryType.HOLD_RELEASED,
@@ -174,11 +181,15 @@ public class WalletServiceImpl implements WalletService {
   @Override
   @Transactional
   public void convertHold(UUID holdId) {
-    Hold hold = requireActiveHold(holdId);
+    Wallet wallet = lockWalletForHold(holdId);
+    Hold hold = getHold(holdId);
+    if (hold.getStatus() != HoldStatus.ACTIVE) {
+      return;
+    }
 
     ledger.save(
         newEntry(
-            hold.getWallet(),
+            wallet,
             hold,
             hold.getPaymentId(),
             LedgerEntryType.HOLD_CONVERTED,
@@ -254,6 +265,32 @@ public class WalletServiceImpl implements WalletService {
         .orElseThrow(() -> new WalletNotFoundException("Wallet " + walletId + " not found"));
   }
 
+  private Wallet getWalletForUpdate(UUID walletId) {
+    return wallets
+        .findByIdForUpdate(walletId)
+        .orElseThrow(() -> new WalletNotFoundException("Wallet " + walletId + " not found"));
+  }
+
+  private Wallet lockWalletForHold(UUID holdId) {
+    UUID walletId =
+        holds
+            .findWalletIdById(holdId)
+            .orElseThrow(() -> new WalletNotFoundException("Hold " + holdId + " not found"));
+    return getWalletForUpdate(walletId);
+  }
+
+  private Hold getHold(UUID holdId) {
+    Hold hold =
+        holds
+            .findById(holdId)
+            .orElseThrow(() -> new WalletNotFoundException("Hold " + holdId + " not found"));
+    if (hold.getStatus() == HoldStatus.ACTIVE) {
+      // A terminal status may be an unflushed resolution in this transaction.
+      entityManager.refresh(hold);
+    }
+    return hold;
+  }
+
   private Money balanceOf(Wallet wallet, BalanceBucket bucket) {
     UUID walletId = wallet.getId();
     Money credits =
@@ -265,18 +302,6 @@ public class WalletServiceImpl implements WalletService {
 
   private Money holdMoney(Hold hold) {
     return Money.of(hold.getAmount(), hold.getCurrency());
-  }
-
-  private Hold requireActiveHold(UUID holdId) {
-    Hold hold =
-        holds
-            .findById(holdId)
-            .orElseThrow(() -> new WalletNotFoundException("Hold " + holdId + " not found"));
-    if (hold.getStatus() != HoldStatus.ACTIVE) {
-      throw new IllegalStateException(
-          "Hold " + holdId + " is " + hold.getStatus() + " and cannot change again");
-    }
-    return hold;
   }
 
   private void requirePositive(Money amount) {
