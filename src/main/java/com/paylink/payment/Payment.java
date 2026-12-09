@@ -85,6 +85,14 @@ public class Payment {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Status re-queries already made while the payment is Unknown. */
+    @Column(name = "retry_attempts", nullable = false)
+    private int retryAttempts;
+
+    /** When the next re-query is due; null when none is planned. */
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
+
     @Transient
     private PaymentState state;
 

@@ -36,6 +36,21 @@ public class ElectroCoController {
         return bill;
     }
 
+    @GetMapping("/payments/{referenceId}")
+    public Object getPayment(@PathVariable String referenceId) throws InterruptedException 
+    {
+        FaultMode mode = faultInjector.getMode("electroco");
+        if (mode == FaultMode.SLOW || mode == FaultMode.TIMEOUT) {
+            faultInjector.apply("electroco");
+        }
+
+        var payment = store.findPayment(referenceId);
+        if (payment == null) {
+            throw new ElectroCoExceptionHandler.MeterNotFoundException(referenceId);
+        }
+        return payment;
+    }
+
     @PostMapping("/payments")
     public ResponseEntity<?> pay(@RequestBody PaymentRequest request)
             throws InterruptedException {

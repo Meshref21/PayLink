@@ -34,6 +34,10 @@ public class ElectroCoBillStore {
         return bills.get(meterNumber);
     }
 
+    public PaymentResponse findPayment(String referenceId) {
+    return payments.get(referenceId);
+}
+
     public PaymentResponse pay(String meterNumber, String referenceId, BigDecimal amount) {
         PaymentResponse cached = payments.get(referenceId);
         if (cached != null) {

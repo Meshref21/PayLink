@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -59,4 +60,15 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
       @Param("customerId") UUID customerId,
       @Param("since") Instant since,
       @Param("excludedPaymentId") UUID excludedPaymentId);
+
+  // ---- NEW for the Unknown-payment retry scheduler ----
+
+  /** Payments in {@code status} whose planned re-query time has arrived, oldest first. */
+  @Query(
+      "select p from Payment p"
+          + " where p.status = :status"
+          + " and p.nextRetryAt is not null and p.nextRetryAt <= :now"
+          + " order by p.nextRetryAt")
+  List<Payment> findDueForRetry(
+      @Param("status") PaymentStatus status, @Param("now") Instant now);
 }
