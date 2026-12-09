@@ -3,6 +3,7 @@ package com.paylink.wallet;
 import com.paylink.account.User;
 import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.shared.money.Money;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -28,6 +29,9 @@ public interface WalletService {
 
   /** Reserved balance: HELD credits minus HELD debits (FR-3). */
   Money getHeldBalance(UUID walletId);
+
+  /** Returns all ledger movements for {@code walletId}, newest first (FR-3). */
+  List<LedgerEntry> getTransactions(UUID walletId);
 
   /**
    * Moves amount from available to held for an in-flight payment (FR-12). Throws

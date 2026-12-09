@@ -1,6 +1,7 @@
 package com.paylink.wallet;
 
 import com.paylink.shared.money.Money;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -36,6 +37,16 @@ public class WalletController {
         walletService.getAvailableBalance(wallet.getId()).amount(),
         walletService.getHeldBalance(wallet.getId()).amount(),
         wallet.getCurrency());
+  }
+
+  /** Returns the authenticated user's wallet ledger transactions, newest first (FR-3). */
+  @GetMapping("/transactions")
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
+  public List<WalletTransactionResponse> transactions(@AuthenticationPrincipal Jwt principal) {
+    Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
+    return walletService.getTransactions(wallet.getId()).stream()
+        .map(WalletTransactionResponse::from)
+        .toList();
   }
 
   @PostMapping("/topup")

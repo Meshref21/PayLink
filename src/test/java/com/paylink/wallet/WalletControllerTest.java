@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.paylink.config.SecurityConfig;
 import com.paylink.shared.money.Money;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,5 +109,58 @@ class WalletControllerTest {
   @Test
   void missingAuthenticationCannotAccessWallet() throws Exception {
     mvc.perform(get("/wallet/balance")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/wallet/transactions")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void customerAndAgentCanGetTransactionsNewestFirst() throws Exception {
+    LedgerEntry entry = new LedgerEntry();
+    entry.setId(UUID.randomUUID());
+    entry.setReferenceCode("LE-TX-1");
+    entry.setEntryType(LedgerEntryType.TOP_UP);
+    entry.setBalanceBucket(BalanceBucket.AVAILABLE);
+    entry.setDirection(EntryDirection.CREDIT);
+    entry.setAmount(new BigDecimal("100.00"));
+    entry.setCurrency("EGP");
+    entry.setDescription("Top-up via card");
+    entry.setCreatedAt(Instant.parse("2026-12-09T12:00:00Z"));
+
+    when(walletService.walletOfUser(userId)).thenReturn(wallet);
+    when(walletService.getTransactions(walletId)).thenReturn(List.of(entry));
+
+    mvc.perform(
+            get("/wallet/transactions")
+                .with(
+                    jwt()
+                        .jwt(token -> token.subject(userId.toString()))
+                        .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].referenceCode").value("LE-TX-1"))
+        .andExpect(jsonPath("$[0].entryType").value("TOP_UP"))
+        .andExpect(jsonPath("$[0].balanceBucket").value("AVAILABLE"))
+        .andExpect(jsonPath("$[0].direction").value("CREDIT"))
+        .andExpect(jsonPath("$[0].amount").value(100.0))
+        .andExpect(jsonPath("$[0].currency").value("EGP"));
+
+    mvc.perform(
+            get("/wallet/transactions")
+                .with(
+                    jwt()
+                        .jwt(token -> token.subject(userId.toString()))
+                        .authorities(new SimpleGrantedAuthority("ROLE_AGENT"))))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void adminCannotAccessWalletTransactions() throws Exception {
+    mvc.perform(
+            get("/wallet/transactions")
+                .with(
+                    jwt()
+                        .jwt(token -> token.subject(userId.toString()))
+                        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        .andExpect(status().isForbidden());
+
+    verify(walletService, never()).walletOfUser(any(UUID.class));
   }
 }

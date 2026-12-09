@@ -5,6 +5,7 @@ import com.paylink.account.User;
 import com.paylink.account.UserRepository;
 import com.paylink.shared.money.Money;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.exceptions.WalletNotFoundException;
@@ -96,6 +97,13 @@ public class WalletServiceImpl implements WalletService {
   public Money getHeldBalance(UUID walletId) {
     Wallet wallet = getWallet(walletId);
     return balanceOf(wallet, BalanceBucket.HELD);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<LedgerEntry> getTransactions(UUID walletId) {
+    getWallet(walletId);
+    return ledger.findByWallet_IdOrderByCreatedAtDesc(walletId);
   }
 
   @Override

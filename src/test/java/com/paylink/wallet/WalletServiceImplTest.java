@@ -247,6 +247,28 @@ class WalletServiceImplTest {
     verify(ledger, never()).save(any(LedgerEntry.class));
   }
 
+  @Test
+  void getTransactionsReturnsLedgerEntriesNewestFirst() {
+    UUID walletId = UUID.randomUUID();
+    LedgerEntry newer = new LedgerEntry();
+    newer.setReferenceCode("LE-NEW");
+    LedgerEntry older = new LedgerEntry();
+    older.setReferenceCode("LE-OLD");
+    when(wallets.findById(walletId)).thenReturn(Optional.of(wallet(walletId)));
+    when(ledger.findByWallet_IdOrderByCreatedAtDesc(walletId)).thenReturn(List.of(newer, older));
+
+    assertThat(walletService.getTransactions(walletId)).containsExactly(newer, older);
+  }
+
+  @Test
+  void getTransactionsThrowsWhenWalletMissing() {
+    UUID walletId = UUID.randomUUID();
+    when(wallets.findById(walletId)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> walletService.getTransactions(walletId))
+        .isInstanceOf(WalletNotFoundException.class);
+  }
+
   private Wallet wallet(UUID id) {
     Wallet wallet = new Wallet();
     wallet.setId(id);
