@@ -26,6 +26,8 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
+      TOPUPNET_BASE_URL: http://mock-billers:8081
+      TOPUPNET_CALLBACK_URL: http://app:8080/api/callbacks/topupnet
     depends_on:
       db:
         condition: service_healthy   # wait until the DB is ready
@@ -38,6 +40,8 @@ services:
       - "8081"
     environment:
       MOCKBILLERS_FAULTS_DEFAULT_MODE: HEALTHY
+      TOPUPNET_CALLBACK_DELAY_MS: 500
+      TOPUPNET_TIMEOUT_DELAY_MS: 12000
 
 volumes:
   pgdata:

@@ -21,7 +21,11 @@ public class ApiExceptionHandler {
     return status(HttpStatus.UNAUTHORIZED, e.getMessage());
   }
 
-  @ExceptionHandler({WalletNotFoundException.class, CatalogNotFoundException.class})
+  @ExceptionHandler({
+    WalletNotFoundException.class,
+    CatalogNotFoundException.class,
+    PaymentNotFoundException.class
+  })
   public ResponseEntity<Map<String, String>> notFound(RuntimeException e) {
     return status(HttpStatus.NOT_FOUND, e.getMessage());
   }

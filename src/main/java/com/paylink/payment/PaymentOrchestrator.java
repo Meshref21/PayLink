@@ -12,11 +12,14 @@ import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
 import com.paylink.biller.BillerRequest;
 import com.paylink.biller.BillerResponse;
+import com.paylink.biller.topupnet.dto.TopUpNetCallbackRequest;
+import com.paylink.biller.topupnet.dto.TopUpNetCallbackResponse;
 import com.paylink.catalog.Biller;
 import com.paylink.catalog.BillerCatalogService;
 import com.paylink.catalog.BillerService;
 import com.paylink.catalog.InputField;
 import com.paylink.exceptions.IdempotencyConflictException;
+import com.paylink.exceptions.PaymentNotFoundException;
 import com.paylink.fees.FeeService;
 import com.paylink.fraud.FraudResult;
 import com.paylink.fraud.FraudRuleChain;
@@ -42,6 +45,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -54,6 +59,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class PaymentOrchestrator {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(PaymentOrchestrator.class);
+    private static final BigDecimal DEFAULT_AGENT_COMMISSION_RATE = new BigDecimal("0.40");
 
     private final BillerCatalogService billerCatalog;
     private final BillerAdapterFactory adapterFactory;
@@ -297,9 +305,39 @@ public class PaymentOrchestrator {
                 request.inputFields()));
 
         if (billerResponse.timedOut()) {
-            throw new IllegalStateException(
-                    "Biller payment was not confirmed: "
-                            + billerResponse.status() + " - " + billerResponse.message());
+            String reason = billerResponse.message() != null
+                    ? billerResponse.message()
+                    : "Biller request timed out";
+            return txTemplate.execute(status -> {
+                Payment managed = lockPaymentById(held.paymentId());
+                if (managed.getStatus() == PaymentStatus.SENT_TO_BILLER) {
+                    managed.markUnknown();
+                    recordTransition(
+                            managed,
+                            PaymentStatus.SENT_TO_BILLER,
+                            PaymentStatus.UNKNOWN,
+                            reason);
+                    managed = payments.saveAndFlush(managed);
+                    auditRecorder.record(
+                            "user:" + userId,
+                            "PAYMENT_UNKNOWN",
+                            "Payment to " + biller.getCode() + " timed out: " + reason,
+                            "PAYMENT",
+                            managed.getReferenceCode());
+                }
+                PaymentResponse response = toPaymentResponse(managed);
+                updateIdempotencyResult(providedKey, response);
+                return response;
+            });
+        }
+
+        if (isAccepted(billerResponse)) {
+            return txTemplate.execute(status -> {
+                Payment managed = lockPaymentById(held.paymentId());
+                PaymentResponse response = toPaymentResponse(managed);
+                updateIdempotencyResult(providedKey, response);
+                return response;
+            });
         }
 
         if (!isConfirmed(billerResponse)) {
@@ -307,95 +345,247 @@ public class PaymentOrchestrator {
                     ? billerResponse.message()
                     : "Biller rejected the payment";
             return txTemplate.execute(status -> {
-                Payment managed = payments.findById(held.paymentId())
-                        .orElseThrow(() -> new IllegalStateException(
-                                "Payment disappeared: " + held.paymentId()));
-                managed.fail();
-                recordTransition(
-                        managed,
-                        PaymentStatus.SENT_TO_BILLER,
-                        PaymentStatus.FAILED,
-                        reason);
-                managed = payments.saveAndFlush(managed);
-                walletService.releaseHold(held.holdId());
-                auditRecorder.record(
-                        "user:" + userId,
-                        "PAYMENT_FAILED",
-                        "Payment to " + biller.getCode() + " failed: " + reason,
-                        "PAYMENT",
-                        managed.getReferenceCode());
-
-                PaymentResponse response = new PaymentResponse(
-                        managed.getId(),
-                        managed.getReferenceCode(),
-                        biller.getCode(),
-                        service.getType(),
-                        managed.getAmount(),
-                        managed.getFeeAmount(),
-                        managed.getTotalAmount(),
-                        Money.EGP,
-                        managed.getStatus(),
-                        managed.getCreatedAt());
-
-                if (providedKey != null) {
-                    idempotencyRecords.findById(providedKey).ifPresent(record -> {
-                        record.setOriginalResult(
-                                serializeJson(response, "Failed to serialize payment response"));
-                        idempotencyRecords.save(record);
-                    });
+                Payment managed = lockPaymentById(held.paymentId());
+                if (managed.getStatus() == PaymentStatus.SENT_TO_BILLER) {
+                    managed.fail();
+                    recordTransition(
+                            managed,
+                            PaymentStatus.SENT_TO_BILLER,
+                            PaymentStatus.FAILED,
+                            reason);
+                    managed = payments.saveAndFlush(managed);
+                    walletService.releaseHold(held.holdId());
+                    auditRecorder.record(
+                            "user:" + userId,
+                            "PAYMENT_FAILED",
+                            "Payment to " + biller.getCode() + " failed: " + reason,
+                            "PAYMENT",
+                            managed.getReferenceCode());
+                    publishOutcome(managed, reason);
                 }
-                eventPublisher.publishEvent(paymentOutcome(managed, reason));
+
+                PaymentResponse response = toPaymentResponse(managed);
+                updateIdempotencyResult(providedKey, response);
                 return response;
             });
         }
 
         return txTemplate.execute(status -> {
-            Payment managed = payments.findById(held.paymentId())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Payment disappeared: " + held.paymentId()));
-            managed.complete();
-            recordTransition(
-                    managed,
-                    PaymentStatus.SENT_TO_BILLER,
-                    PaymentStatus.COMPLETED,
-                    "Biller confirmed: " + billerResponse.billerTransactionId());
-            managed = payments.saveAndFlush(managed);
-
-            walletService.convertHold(held.holdId());
-            walletService.recordFeeIncome(
-                    managed.getId(),
-                    fee,
-                    "Service fee for payment " + managed.getReferenceCode());
-            auditRecorder.record(
-                    "user:" + userId,
-                    "PAYMENT_COMPLETED",
-                    "Paid " + biller.getCode() + " " + amount + " + fee " + fee,
-                    "PAYMENT",
-                    managed.getReferenceCode());
-
-            PaymentResponse response = new PaymentResponse(
-                    managed.getId(),
-                    managed.getReferenceCode(),
-                    biller.getCode(),
-                    service.getType(),
-                    managed.getAmount(),
-                    managed.getFeeAmount(),
-                    managed.getTotalAmount(),
-                    Money.EGP,
-                    managed.getStatus(),
-                    managed.getCreatedAt());
-
-            if (providedKey != null) {
-                idempotencyRecords.findById(providedKey).ifPresent(record -> {
-                    record.setOriginalResult(
-                            serializeJson(response, "Failed to serialize payment response"));
-                    idempotencyRecords.save(record);
-                });
+            Payment managed = lockPaymentById(held.paymentId());
+            if (managed.getStatus() == PaymentStatus.SENT_TO_BILLER) {
+                managed = finalizeCompletedPayment(
+                        managed,
+                        held.holdId(),
+                        "user:" + userId,
+                        "Biller confirmed: " + billerResponse.billerTransactionId());
             }
-            eventPublisher.publishEvent(paymentOutcome(
-                    managed, "Biller confirmed: " + billerResponse.billerTransactionId()));
+
+            PaymentResponse response = toPaymentResponse(managed);
+            updateIdempotencyResult(providedKey, response);
             return response;
         });
+    }
+
+    /**
+     * Processes an asynchronous TopUpNet callback idempotently under a pessimistic row lock
+     * (FR-14, Hard Case #6).
+     */
+    public TopUpNetCallbackResponse handleTopUpNetCallback(TopUpNetCallbackRequest callback) {
+        Objects.requireNonNull(callback, "callback must not be null");
+        requireOrchestratorDependencies();
+
+        String referenceId = callback.referenceId() != null ? callback.referenceId().trim() : "";
+        if (referenceId.isEmpty()) {
+            throw new IllegalArgumentException("referenceId must not be blank");
+        }
+        String normalizedStatus = callback.status() != null
+                ? callback.status().trim().toUpperCase(Locale.ROOT)
+                : "";
+        boolean isSuccess;
+        if ("SUCCESS".equals(normalizedStatus)) {
+            isSuccess = true;
+        } else if ("FAILED".equals(normalizedStatus)) {
+            isSuccess = false;
+        } else {
+            throw new IllegalArgumentException(
+                    "Unsupported TopUpNet callback status: " + callback.status());
+        }
+
+        return txTemplate.execute(status -> {
+            Payment managed = lockPaymentByReferenceCode(referenceId);
+            PaymentStatus current = managed.getStatus();
+
+            if (isSuccess) {
+                if (current == PaymentStatus.COMPLETED) {
+                    LOGGER.info(
+                            "Ignoring duplicate SUCCESS TopUpNet callback for reference {} (tx={})",
+                            referenceId,
+                            callback.transactionId());
+                    return new TopUpNetCallbackResponse(
+                            "DUPLICATE_IGNORED", referenceId, PaymentStatus.COMPLETED);
+                }
+                if (current != PaymentStatus.SENT_TO_BILLER && current != PaymentStatus.UNKNOWN) {
+                    throw new IllegalPaymentTransitionException(
+                            managed.getId(), current.name(), "CALLBACK_SUCCESS");
+                }
+                UUID holdId = walletService.holdIdForPayment(managed.getId());
+                String reason = (callback.transactionId() != null
+                        && !callback.transactionId().isBlank())
+                        ? "TopUpNet callback confirmed: " + callback.transactionId()
+                        : "TopUpNet callback confirmed";
+                managed = finalizeCompletedPayment(managed, holdId, "BILLER:TOPUP_NET", reason);
+                updateIdempotencyResultByPaymentId(managed.getId(), toPaymentResponse(managed));
+                return new TopUpNetCallbackResponse(
+                        "PROCESSED", referenceId, PaymentStatus.COMPLETED);
+            }
+
+            if (current == PaymentStatus.FAILED || current == PaymentStatus.REFUNDED) {
+                LOGGER.info(
+                        "Ignoring duplicate FAILED TopUpNet callback for reference {} (tx={})"
+                                + " in state {}",
+                        referenceId,
+                        callback.transactionId(),
+                        current);
+                return new TopUpNetCallbackResponse("DUPLICATE_IGNORED", referenceId, current);
+            }
+            if (current != PaymentStatus.SENT_TO_BILLER && current != PaymentStatus.UNKNOWN) {
+                throw new IllegalPaymentTransitionException(
+                        managed.getId(), current.name(), "CALLBACK_FAILED");
+            }
+
+            UUID holdId = walletService.holdIdForPayment(managed.getId());
+            String reason = (callback.message() != null && !callback.message().isBlank())
+                    ? callback.message()
+                    : "TopUpNet payment failed";
+            managed.fail();
+            recordTransition(managed, current, PaymentStatus.FAILED, reason);
+            walletService.releaseHold(holdId);
+            publishOutcome(managed, reason);
+            managed.refund();
+            recordTransition(
+                    managed,
+                    PaymentStatus.FAILED,
+                    PaymentStatus.REFUNDED,
+                    "Hold released and funds refunded to wallet");
+            managed = payments.saveAndFlush(managed);
+            auditRecorder.record(
+                    "BILLER:TOPUP_NET",
+                    "PAYMENT_REFUNDED",
+                    "TopUpNet payment " + managed.getReferenceCode()
+                            + " failed and refunded: " + reason,
+                    "PAYMENT",
+                    managed.getReferenceCode());
+            updateIdempotencyResultByPaymentId(managed.getId(), toPaymentResponse(managed));
+            return new TopUpNetCallbackResponse(
+                    "PROCESSED", referenceId, PaymentStatus.REFUNDED);
+        });
+    }
+
+    private Payment finalizeCompletedPayment(
+            Payment managed, UUID holdId, String actorWho, String reason) {
+        PaymentStatus previousStatus = managed.getStatus();
+        managed.complete();
+        recordTransition(managed, previousStatus, PaymentStatus.COMPLETED, reason);
+        managed = payments.saveAndFlush(managed);
+
+        walletService.convertHold(holdId);
+        Money fee = managed.getFeeAmountMoney();
+        String billerCode = managed.getBiller().getCode();
+        walletService.recordFeeIncome(
+                managed.getId(),
+                fee,
+                "Service fee for payment " + managed.getReferenceCode());
+        if (managed.getAgent() != null && fee.isPositive()) {
+            Money commission = fee.multiply(resolveAgentCommissionRate(managed.getAgent()));
+            if (commission.isPositive()) {
+                walletService.creditCommission(
+                        managed.getWallet().getId(),
+                        managed.getId(),
+                        commission,
+                        "Agent commission for payment " + managed.getReferenceCode());
+                auditRecorder.record(
+                        "agent:" + managed.getAgent().getId(),
+                        "COMMISSION_CREDITED",
+                        "Credited " + commission + " commission for "
+                                + managed.getReferenceCode(),
+                        "PAYMENT",
+                        managed.getReferenceCode());
+            }
+        }
+        auditRecorder.record(
+                actorWho,
+                "PAYMENT_COMPLETED",
+                "Paid " + billerCode + " " + managed.getAmountMoney() + " + fee " + fee,
+                "PAYMENT",
+                managed.getReferenceCode());
+        publishOutcome(managed, reason);
+        return managed;
+    }
+
+    private BigDecimal resolveAgentCommissionRate(User agentUser) {
+        try {
+            BigDecimal configured = configService.getDecimal("commission.agent.percentage");
+            if (configured != null) {
+                return configured;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to the Agent entity rate or default 40% if config is absent in a unit test.
+        }
+        if (agentUser instanceof Agent agent && agent.getCommissionRate() != null) {
+            return agent.getCommissionRate();
+        }
+        return DEFAULT_AGENT_COMMISSION_RATE;
+    }
+
+    private Payment lockPaymentById(UUID paymentId) {
+        return payments.findByIdForUpdate(paymentId)
+                .or(() -> payments.findById(paymentId))
+                .orElseThrow(() -> new IllegalStateException("Payment disappeared: " + paymentId));
+    }
+
+    private Payment lockPaymentByReferenceCode(String referenceCode) {
+        return payments.findByReferenceCodeForUpdate(referenceCode)
+                .or(() -> payments.findByReferenceCode(referenceCode))
+                .orElseThrow(() -> new PaymentNotFoundException(
+                        "Payment not found for reference: " + referenceCode));
+    }
+
+    private static PaymentResponse toPaymentResponse(Payment managed) {
+        return new PaymentResponse(
+                managed.getId(),
+                managed.getReferenceCode(),
+                managed.getBiller().getCode(),
+                managed.getService().getType(),
+                managed.getAmount(),
+                managed.getFeeAmount(),
+                managed.getTotalAmount(),
+                Money.EGP,
+                managed.getStatus(),
+                managed.getCreatedAt());
+    }
+
+    private void updateIdempotencyResult(String providedKey, PaymentResponse response) {
+        if (providedKey != null) {
+            idempotencyRecords.findById(providedKey).ifPresent(record -> {
+                record.setOriginalResult(
+                        serializeJson(response, "Failed to serialize payment response"));
+                idempotencyRecords.save(record);
+            });
+        }
+    }
+
+    private void updateIdempotencyResultByPaymentId(UUID paymentId, PaymentResponse response) {
+        idempotencyRecords.findByPaymentId(paymentId).ifPresent(record -> {
+            record.setOriginalResult(
+                    serializeJson(response, "Failed to serialize payment response"));
+            idempotencyRecords.save(record);
+        });
+    }
+
+    private void publishOutcome(Payment payment, String reason) {
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(paymentOutcome(payment, reason));
+        }
     }
 
     private static PaymentOutcomeEvent paymentOutcome(Payment payment, String reason) {
@@ -574,6 +764,10 @@ public class PaymentOrchestrator {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException(errorMessage, e);
         }
+    }
+
+    private static boolean isAccepted(BillerResponse response) {
+        return !response.timedOut() && "ACCEPTED".equalsIgnoreCase(response.status());
     }
 
     private static boolean isConfirmed(BillerResponse response) {

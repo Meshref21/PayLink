@@ -12,10 +12,15 @@ class BillerAdapterFactoryTest {
 
     @Test
     void resolvesAdapterByNormalizedBillerCode() {
-        BillerAdapter adapter = mock(BillerAdapter.class);
-        BillerAdapterFactory factory = new BillerAdapterFactory(Map.of("electroco", adapter));
+        BillerAdapter electroAdapter = mock(BillerAdapter.class);
+        BillerAdapter topUpAdapter = mock(BillerAdapter.class);
+        BillerAdapterFactory factory = new BillerAdapterFactory(
+                Map.of("electroco", electroAdapter, "TOPUP_NET", topUpAdapter));
 
-        assertThat(factory.getAdapter(new Biller("ElectroCo", "ELECTROCO"))).isSameAs(adapter);
+        assertThat(factory.getAdapter(new Biller("ElectroCo", "ELECTROCO")))
+                .isSameAs(electroAdapter);
+        assertThat(factory.getAdapter(new Biller("TopUpNet", "topup_net")))
+                .isSameAs(topUpAdapter);
     }
 
     @Test
