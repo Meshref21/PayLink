@@ -1,0 +1,278 @@
+# PayLink REST API Test Collection
+# Compatible with VS Code "REST Client" extension (humao.rest-client).
+#
+# If running via Docker Compose (docker compose up --build):
+#   @baseUrl = http://localhost:8081
+# If running PayLinkApplication directly from your IDE:
+#   @baseUrl = http://localhost:8080
+
+@baseUrl = http://localhost:8081
+@mockBillersUrl = http://localhost:8082
+
+@electroServiceId = 20000000-0000-0000-0000-000000000001
+@aquaServiceId = 20000000-0000-0000-0000-000000000002
+@topUpServiceId = 20000000-0000-0000-0000-000000000003
+
+@customerToken = {{customerLogin.response.body.token}}
+@agentToken = {{agentLogin.response.body.token}}
+
+### 1. Health Check
+GET {{baseUrl}}/actuator/health
+
+### 2a. Register a Customer
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Sara Ali",
+  "phoneNumber": "01011112222",
+  "email": "sara@paylink.eg",
+  "password": "Strong-password-123"
+}
+
+### 2b. Login as Customer (captures @customerToken)
+# @name customerLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "01011112222",
+  "password": "Strong-password-123"
+}
+
+### 2c. Register an Agent
+POST {{baseUrl}}/auth/register/agent
+Content-Type: application/json
+
+{
+  "fullName": "Omar Agent",
+  "phoneNumber": "01022223333",
+  "email": "omar.agent@paylink.eg",
+  "password": "Strong-password-123",
+  "agentCode": "AG-CAIRO-01"
+}
+
+### 2d. Login as Agent (captures @agentToken)
+# @name agentLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "01022223333",
+  "password": "Strong-password-123"
+}
+
+### 3a. Top up Customer Wallet
+POST {{baseUrl}}/wallet/topup
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "amount": 1000.00,
+  "source": "card"
+}
+
+### 3b. Check Customer Wallet Balance
+GET {{baseUrl}}/wallet/balance
+Authorization: Bearer {{customerToken}}
+
+### 3c. Top up Agent Wallet
+POST {{baseUrl}}/wallet/topup
+Authorization: Bearer {{agentToken}}
+Content-Type: application/json
+
+{
+  "amount": 1000.00,
+  "source": "bank_transfer"
+}
+
+### 3d. Check Agent Wallet Balance
+GET {{baseUrl}}/wallet/balance
+Authorization: Bearer {{agentToken}}
+
+### 4a. List all active billers
+GET {{baseUrl}}/api/billers
+Authorization: Bearer {{customerToken}}
+
+### 4b. List TopUpNet services & input fields
+GET {{baseUrl}}/api/billers/10000000-0000-0000-0000-000000000003/services
+Authorization: Bearer {{customerToken}}
+
+### 5a. Inquire ElectroCo bill (meter EL-1001 -> 250.50 EGP + 2.50 fee)
+POST {{baseUrl}}/api/payments/inquire
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "serviceId": "{{electroServiceId}}",
+  "inputFields": {
+    "meterNumber": "EL-1001"
+  }
+}
+
+### 5b. Pay ElectroCo bill
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: electro-el1001-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{electroServiceId}}",
+  "amount": 250.50,
+  "inputFields": {
+    "meterNumber": "EL-1001"
+  }
+}
+
+### 6a. Inquire AquaCo bill (account 200001 -> 180.00 EGP + 2.50 fee)
+POST {{baseUrl}}/api/payments/inquire
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "serviceId": "{{aquaServiceId}}",
+  "inputFields": {
+    "accountNumber": "200001"
+  }
+}
+
+### 6b. Pay AquaCo bill (partial payment 50.00 EGP allowed)
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: aqua-200001-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{aquaServiceId}}",
+  "amount": 50.00,
+  "inputFields": {
+    "accountNumber": "200001"
+  }
+}
+
+### 7a. Inquire TopUpNet eligibility (100.00 EGP -> 1.50 fee, 20.00 EGP -> 1.00 min fee)
+POST {{baseUrl}}/api/payments/inquire
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "serviceId": "{{topUpServiceId}}",
+  "amount": 100.00,
+  "inputFields": {
+    "phone_number": "01012345678"
+  }
+}
+
+### 7b. Normal TopUpNet payment -> SENT_TO_BILLER, then mock-billers sends SUCCESS callback
+# @name topupSuccess
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: topup-success-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{topUpServiceId}}",
+  "amount": 100.00,
+  "inputFields": {
+    "phone_number": "01012345678"
+  }
+}
+
+### 7c. TopUpNet duplicate callback trigger (01000006666 -> mock sends SUCCESS twice; Hard Case #6)
+# @name topupDuplicate
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: topup-dup-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{topUpServiceId}}",
+  "amount": 100.00,
+  "inputFields": {
+    "phone_number": "01000006666"
+  }
+}
+
+### 7d. TopUpNet FAILED callback trigger (01000000000 -> SENT_TO_BILLER -> FAILED -> REFUNDED)
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: topup-fail-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{topUpServiceId}}",
+  "amount": 50.00,
+  "inputFields": {
+    "phone_number": "01000000000"
+  }
+}
+
+### 7e. TopUpNet >10s timeout trigger (01000009999 -> UNKNOWN; hold stays active)
+# @name topupTimeout
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: topup-timeout-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{topUpServiceId}}",
+  "amount": 50.00,
+  "inputFields": {
+    "phone_number": "01000009999"
+  }
+}
+
+### 7f. Agent TopUpNet payment (earns 40% of 1.50 EGP fee = 0.60 EGP on completion)
+POST {{baseUrl}}/api/payments
+Authorization: Bearer {{agentToken}}
+Idempotency-Key: topup-agent-001
+Content-Type: application/json
+
+{
+  "serviceId": "{{topUpServiceId}}",
+  "amount": 100.00,
+  "inputFields": {
+    "phone_number": "01012345678"
+  }
+}
+
+### 8a. Manual SUCCESS callback (resolves topupTimeout from UNKNOWN -> COMPLETED)
+POST {{baseUrl}}/api/callbacks/topupnet
+Content-Type: application/json
+
+{
+  "referenceId": "{{topupTimeout.response.body.referenceCode}}",
+  "transactionId": "TUN-MANUAL-001",
+  "status": "SUCCESS",
+  "message": "Late confirmation from carrier"
+}
+
+### 8b. Manual duplicate SUCCESS callback -> returns 200 OK with result=DUPLICATE_IGNORED
+POST {{baseUrl}}/api/callbacks/topupnet
+Content-Type: application/json
+
+{
+  "referenceId": "{{topupTimeout.response.body.referenceCode}}",
+  "transactionId": "TUN-MANUAL-001",
+  "status": "SUCCESS",
+  "message": "Late confirmation from carrier"
+}
+
+### 9a. Check TopUpNet fault mode (mock-billers on port 8082)
+GET {{mockBillersUrl}}/admin/faults/topupnet
+
+### 9b. Set TopUpNet fault mode (HEALTHY | SLOW | TIMEOUT | REFUSE)
+PUT {{mockBillersUrl}}/admin/faults/topupnet
+Content-Type: application/json
+
+{
+  "mode": "HEALTHY"
+}
+
+### 9c. Direct TopUpNet inquiry on mock-billers
+POST {{mockBillersUrl}}/api/topupnet/inquiry
+Content-Type: application/json
+
+{
+  "phoneNumber": "01012345678"
+}
