@@ -55,7 +55,7 @@ class CatalogSeedIT {
     void fourBillersAreSeededAndActive() {
         assertThat(billers.findByActiveTrue())
                 .extracting(Biller::getCode)
-                .containsExactlyInAnyOrder("ELECTROCO", "AQUACO", "TOPUPNET", "NETCO");
+                .containsExactlyInAnyOrder("ELECTROCO", "AQUACO", "TOPUP_NET", "NETCO");
     }
 
     @Test
@@ -105,7 +105,12 @@ class CatalogSeedIT {
     void seededInputFieldsMatchEachBillersRequiredInput() {
         assertThat(fields.findByServiceId(ELECTRO_SERVICE)).extracting(InputField::getName).containsExactly("meterNumber");
         assertThat(fields.findByServiceId(AQUA_SERVICE)).extracting(InputField::getName).containsExactly("accountNumber");
-        assertThat(fields.findByServiceId(TOPUP_SERVICE)).extracting(InputField::getName).containsExactly("phoneNumber");
+        assertThat(fields.findByServiceId(TOPUP_SERVICE))
+                .extracting(InputField::getName)
+                .containsExactly("phone_number");
+        assertThat(fields.findByServiceId(TOPUP_SERVICE))
+                .extracting(InputField::getValidationPattern)
+                .containsExactly("^01[0125][0-9]{8}$");
         assertThat(fields.findByServiceId(NET_SERVICE)).extracting(InputField::getName).containsExactly("subscriberId");
         assertThat(fields.findByServiceId(ELECTRO_SERVICE)).allMatch(InputField::isRequired);
     }
