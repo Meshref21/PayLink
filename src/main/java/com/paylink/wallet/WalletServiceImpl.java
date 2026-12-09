@@ -213,6 +213,34 @@ public class WalletServiceImpl implements WalletService {
   }
 
   @Override
+  @Transactional
+  public LedgerEntry creditCommission(
+      UUID walletId, UUID paymentId, Money commission, String description) {
+    requirePositive(commission);
+    Wallet wallet = getWallet(walletId);
+    requireWalletCurrency(wallet, commission);
+    return ledger.save(
+        newEntry(
+            wallet,
+            null,
+            paymentId,
+            LedgerEntryType.COMMISSION,
+            BalanceBucket.AVAILABLE,
+            EntryDirection.CREDIT,
+            commission,
+            description));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public UUID holdIdForPayment(UUID paymentId) {
+    return holds
+        .findByPaymentId(paymentId)
+        .orElseThrow(() -> new WalletNotFoundException("Hold for payment " + paymentId + " not found"))
+        .getId();
+  }
+
+  @Override
   public void requireWalletOwner(User user) {
     if (user.getRole() == Role.ADMIN || user.getRole() == Role.SUPPORT) {
       throw new WalletNotPermittedException(

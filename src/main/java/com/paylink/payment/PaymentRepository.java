@@ -1,11 +1,13 @@
 package com.paylink.payment;
 
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,6 +15,14 @@ import org.springframework.data.repository.query.Param;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
   Optional<Payment> findByReferenceCode(String referenceCode);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Payment p where p.referenceCode = :referenceCode")
+  Optional<Payment> findByReferenceCodeForUpdate(@Param("referenceCode") String referenceCode);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Payment p where p.id = :id")
+  Optional<Payment> findByIdForUpdate(@Param("id") UUID id);
 
   @Query(
       "select coalesce(sum(p.amount), 0) from Payment p"

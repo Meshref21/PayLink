@@ -51,6 +51,15 @@ public interface WalletService {
   LedgerEntry recordFeeIncome(UUID paymentId, Money fee, String description);
 
   /**
+   * Credits an agent's commission to their wallet's available balance upon payment completion
+   * (FR-17).
+   */
+  LedgerEntry creditCommission(UUID walletId, UUID paymentId, Money commission, String description);
+
+  /** Resolves the hold identifier associated with {@code paymentId}. */
+  UUID holdIdForPayment(UUID paymentId);
+
+  /**
    * Fails fast if the user is a staff role (ADMIN/SUPPORT): those accounts hold no
    * wallet by design (docs/user-model-design.md §2).
    */
