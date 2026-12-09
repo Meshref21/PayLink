@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -23,6 +24,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select p from Payment p where p.id = :id")
   Optional<Payment> findByIdForUpdate(@Param("id") UUID id);
+
+  List<Payment> findByStatusAndNextRetryAtLessThanEqual(PaymentStatus status, Instant dueAt);
 
   @Query(
       "select coalesce(sum(p.amount), 0) from Payment p"

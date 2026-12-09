@@ -79,6 +79,12 @@ public class Payment {
     @Column(name = "idempotency_key", nullable = false, unique = true, length = 128)
     private String idempotencyKey;
 
+    @Column(name = "retry_attempt", nullable = false)
+    private int retryAttempt;
+
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

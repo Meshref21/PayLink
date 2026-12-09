@@ -1,6 +1,7 @@
 package com.paylink.wallet;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -21,4 +22,6 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
       @Param("walletId") UUID walletId,
       @Param("bucket") BalanceBucket bucket,
       @Param("direction") EntryDirection direction);
+
+  List<LedgerEntry> findByWallet_IdOrderByCreatedAtDesc(UUID walletId);
 }

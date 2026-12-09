@@ -1,6 +1,7 @@
 package com.paylink.mockbillers.electroco;
 
 import com.paylink.mockbillers.electroco.dto.PaymentRequest;
+import com.paylink.mockbillers.electroco.dto.PaymentResponse;
 import com.paylink.mockbillers.fault.FaultInjector;
 import com.paylink.mockbillers.fault.FaultMode;
 import org.springframework.http.ResponseEntity;
@@ -50,5 +51,24 @@ public class ElectroCoController {
 
         return ResponseEntity.ok(store.pay(
                 request.meterNumber(), request.referenceId(), request.amount()));
+    }
+
+    @GetMapping("/payments/{referenceId}")
+    public ResponseEntity<PaymentResponse> getPaymentStatus(@PathVariable String referenceId)
+            throws InterruptedException {
+        FaultMode mode = faultInjector.getMode("electroco");
+        if (mode == FaultMode.REFUSE) {
+            throw new ElectroCoExceptionHandler.PaymentRejectedException(
+                    "BILLER_REFUSED", "Payment refused by ElectroCo");
+        }
+        if (mode == FaultMode.SLOW || mode == FaultMode.TIMEOUT) {
+            faultInjector.apply("electroco");
+        }
+
+        PaymentResponse payment = store.findPayment(referenceId);
+        if (payment == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(payment);
     }
 }

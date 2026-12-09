@@ -119,6 +119,49 @@ class ElectroCoAdapterTest {
         server.verify();
     }
 
+    @Test
+    void queryStatusMapsConfirmedRefusedNotFoundAndTimeout() {
+        server.expect(requestTo("http://mock-billers:8081/api/electroco/payments/REF-1001"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"transactionId":"EC-555","referenceId":"REF-1001","status":"CONFIRMED"}
+                        """, MediaType.APPLICATION_JSON));
+        BillerResponse confirmed = adapter.queryStatus("REF-1001");
+        assertThat(confirmed.status()).isEqualTo("CONFIRMED");
+        assertThat(confirmed.billerTransactionId()).isEqualTo("EC-555");
+        assertThat(confirmed.timedOut()).isFalse();
+        server.verify();
+
+        server.reset();
+        server.expect(requestTo("http://mock-billers:8081/api/electroco/payments/REF-1002"))
+                .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"BILLER_REFUSED\",\"message\":\"Payment refused\"}"));
+        BillerResponse refused = adapter.queryStatus("REF-1002");
+        assertThat(refused.status()).isEqualTo("REFUSED");
+        assertThat(refused.message()).isEqualTo("Payment refused");
+        assertThat(refused.timedOut()).isFalse();
+        server.verify();
+
+        server.reset();
+        server.expect(requestTo("http://mock-billers:8081/api/electroco/payments/REF-1003"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        BillerResponse notFound = adapter.queryStatus("REF-1003");
+        assertThat(notFound.status()).isEqualTo("NOT_FOUND");
+        assertThat(notFound.timedOut()).isFalse();
+        server.verify();
+
+        server.reset();
+        server.expect(requestTo("http://mock-billers:8081/api/electroco/payments/REF-1004"))
+                .andRespond(request -> {
+                    throw new java.net.SocketTimeoutException("Read timed out");
+                });
+        BillerResponse timedOut = adapter.queryStatus("REF-1004");
+        assertThat(timedOut.status()).isEqualTo("TIMED_OUT");
+        assertThat(timedOut.timedOut()).isTrue();
+        server.verify();
+    }
+
     private static BillerRequest request(String meterNumber, String amount) {
         return new BillerRequest(
                 "REF-1001",

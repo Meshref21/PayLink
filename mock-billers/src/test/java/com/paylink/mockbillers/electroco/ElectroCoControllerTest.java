@@ -103,4 +103,21 @@ class ElectroCoControllerTest {
                 (String) com.jayway.jsonpath.JsonPath.read(second.getResponse().getContentAsString(),
                         "$.transactionId"));
     }
+
+    @Test
+    void paymentStatusReturnsStoredConfirmationAndNotFoundWhenMissing() throws Exception {
+        mockMvc.perform(get("/api/electroco/payments/PAY-MISSING"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/electroco/payments")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"meterNumber\":\"EL-1002\",\"referenceId\":\"PAY-STATUS-1\",\"amount\":120.00}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/electroco/payments/PAY-STATUS-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.referenceId").value("PAY-STATUS-1"))
+                .andExpect(jsonPath("$.transactionId").isString());
+    }
 }

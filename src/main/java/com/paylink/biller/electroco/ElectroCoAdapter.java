@@ -9,6 +9,7 @@ import com.paylink.biller.electroco.dto.ElectroCoPaymentResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.shared.money.Money;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -104,10 +105,57 @@ public class ElectroCoAdapter implements BillerAdapter {
 
     @Override
     public BillerResponse queryStatus(String reference) {
-        return new BillerResponse(
-                reference, null, "UNAVAILABLE",
-                "ElectroCo status queries are not supported by this contract",
-                false);
+        if (reference == null || reference.isBlank()) {
+            throw new IllegalArgumentException("reference must not be null or blank");
+        }
+        try {
+            ElectroCoPaymentResponse result = restClient.get()
+                    .uri("/api/electroco/payments/{reference}", reference)
+                    .retrieve()
+                    .body(ElectroCoPaymentResponse.class);
+
+            if (result == null || result.status() == null || result.status().isBlank()) {
+                return new BillerResponse(
+                        reference, null, "UNAVAILABLE",
+                        "ElectroCo returned an empty status response", false);
+            }
+            if ("CONFIRMED".equalsIgnoreCase(result.status())
+                    || "SUCCESS".equalsIgnoreCase(result.status())) {
+                return new BillerResponse(
+                        reference, result.transactionId(), "CONFIRMED",
+                        "ElectroCo payment confirmed", false);
+            }
+            if ("REFUSED".equalsIgnoreCase(result.status())
+                    || "FAILED".equalsIgnoreCase(result.status())
+                    || "DECLINED".equalsIgnoreCase(result.status())) {
+                return new BillerResponse(
+                        reference, result.transactionId(), "REFUSED",
+                        "ElectroCo payment " + result.status().toLowerCase(Locale.ROOT), false);
+            }
+            return new BillerResponse(
+                    reference, result.transactionId(), result.status(),
+                    "ElectroCo payment " + result.status().toLowerCase(Locale.ROOT), false);
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 422) {
+                return new BillerResponse(
+                        reference, null, "REFUSED", extractMessage(exception), false);
+            }
+            if (exception.getStatusCode().value() == 404) {
+                return new BillerResponse(
+                        reference, null, "NOT_FOUND",
+                        "ElectroCo payment not found: " + reference, false);
+            }
+            if (exception.getStatusCode().is5xxServerError()) {
+                return new BillerResponse(
+                        reference, null, "UNAVAILABLE", "ElectroCo is unavailable", false);
+            }
+            return new BillerResponse(
+                    reference, null, "UNAVAILABLE",
+                    "ElectroCo status query failed: " + exception.getStatusText(), false);
+        } catch (ResourceAccessException exception) {
+            return new BillerResponse(
+                    reference, null, "TIMED_OUT", "ElectroCo status query timed out", true);
+        }
     }
 
     private static BillerResponse unavailable(BillerRequest request, String message) {
