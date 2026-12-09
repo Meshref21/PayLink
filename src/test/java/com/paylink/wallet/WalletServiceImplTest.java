@@ -3,6 +3,7 @@ package com.paylink.wallet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,7 @@ import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.exceptions.WalletNotFoundException;
 import com.paylink.exceptions.WalletNotPermittedException;
 import com.paylink.shared.money.Money;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -33,12 +36,13 @@ class WalletServiceImplTest {
   @Mock private LedgerEntryRepository ledger;
   @Mock private HoldRepository holds;
   @Mock private UserRepository users;
+  @Mock private EntityManager entityManager;
 
   private WalletServiceImpl walletService;
 
   @BeforeEach
   void setUp() {
-    walletService = new WalletServiceImpl(wallets, ledger, holds, users);
+    walletService = new WalletServiceImpl(wallets, ledger, holds, users, entityManager);
   }
 
   @Test
@@ -89,7 +93,7 @@ class WalletServiceImplTest {
     UUID walletId = UUID.randomUUID();
     UUID paymentId = UUID.randomUUID();
     Wallet wallet = wallet(walletId);
-    when(wallets.findById(walletId)).thenReturn(Optional.of(wallet));
+    when(wallets.findByIdForUpdate(walletId)).thenReturn(Optional.of(wallet));
     when(ledger.sumAmount(walletId, BalanceBucket.AVAILABLE, EntryDirection.CREDIT))
         .thenReturn(new BigDecimal("100.00"));
     when(ledger.sumAmount(walletId, BalanceBucket.AVAILABLE, EntryDirection.DEBIT))
@@ -121,7 +125,7 @@ class WalletServiceImplTest {
   @Test
   void holdFundsRejectsInsufficientBalanceWithoutSavingAnything() {
     UUID walletId = UUID.randomUUID();
-    when(wallets.findById(walletId)).thenReturn(Optional.of(wallet(walletId)));
+    when(wallets.findByIdForUpdate(walletId)).thenReturn(Optional.of(wallet(walletId)));
     when(ledger.sumAmount(walletId, BalanceBucket.AVAILABLE, EntryDirection.CREDIT))
         .thenReturn(new BigDecimal("20.00"));
     when(ledger.sumAmount(walletId, BalanceBucket.AVAILABLE, EntryDirection.DEBIT))
@@ -154,10 +158,14 @@ class WalletServiceImplTest {
   void releaseHoldReturnsHeldValueToAvailableAndResolvesHold() {
     UUID holdId = UUID.randomUUID();
     Hold hold = activeHold(holdId);
+    when(holds.findWalletIdById(holdId)).thenReturn(Optional.of(hold.getWallet().getId()));
+    when(wallets.findByIdForUpdate(hold.getWallet().getId()))
+        .thenReturn(Optional.of(hold.getWallet()));
     when(holds.findById(holdId)).thenReturn(Optional.of(hold));
     when(ledger.save(any(LedgerEntry.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
+    walletService.releaseHold(holdId);
     walletService.releaseHold(holdId);
 
     assertThat(hold.getStatus()).isEqualTo(HoldStatus.RELEASED);
@@ -176,10 +184,14 @@ class WalletServiceImplTest {
   void convertHoldDebitsHeldValueAndResolvesHold() {
     UUID holdId = UUID.randomUUID();
     Hold hold = activeHold(holdId);
+    when(holds.findWalletIdById(holdId)).thenReturn(Optional.of(hold.getWallet().getId()));
+    when(wallets.findByIdForUpdate(hold.getWallet().getId()))
+        .thenReturn(Optional.of(hold.getWallet()));
     when(holds.findById(holdId)).thenReturn(Optional.of(hold));
     when(ledger.save(any(LedgerEntry.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
+    walletService.convertHold(holdId);
     walletService.convertHold(holdId);
 
     assertThat(hold.getStatus()).isEqualTo(HoldStatus.CONVERTED);
@@ -192,16 +204,53 @@ class WalletServiceImplTest {
   }
 
   @Test
-  void holdCanOnlyBeResolvedOnce() {
+  void convertingAnAlreadyResolvedHoldDoesNotWriteAnotherLedgerEntry() {
     UUID holdId = UUID.randomUUID();
     Hold hold = activeHold(holdId);
     hold.setStatus(HoldStatus.RELEASED);
+    when(holds.findWalletIdById(holdId)).thenReturn(Optional.of(hold.getWallet().getId()));
+    when(wallets.findByIdForUpdate(hold.getWallet().getId()))
+        .thenReturn(Optional.of(hold.getWallet()));
     when(holds.findById(holdId)).thenReturn(Optional.of(hold));
 
-    assertThatThrownBy(() -> walletService.releaseHold(holdId))
-        .isInstanceOf(IllegalStateException.class);
+    walletService.convertHold(holdId);
 
     verify(ledger, never()).save(any(LedgerEntry.class));
+  }
+
+  @Test
+  void releasingAnAlreadyResolvedHoldDoesNotWriteAnotherLedgerEntry() {
+    UUID holdId = UUID.randomUUID();
+    Hold hold = activeHold(holdId);
+    hold.setStatus(HoldStatus.CONVERTED);
+    when(holds.findWalletIdById(holdId)).thenReturn(Optional.of(hold.getWallet().getId()));
+    when(wallets.findByIdForUpdate(hold.getWallet().getId()))
+        .thenReturn(Optional.of(hold.getWallet()));
+    when(holds.findById(holdId)).thenReturn(Optional.of(hold));
+
+    walletService.releaseHold(holdId);
+
+    verify(ledger, never()).save(any(LedgerEntry.class));
+  }
+
+  @Test
+  void holdResolutionLocksWalletBeforeLoadingHold() {
+    UUID holdId = UUID.randomUUID();
+    Hold hold = activeHold(holdId);
+    when(holds.findWalletIdById(holdId)).thenReturn(Optional.of(hold.getWallet().getId()));
+    when(wallets.findByIdForUpdate(hold.getWallet().getId()))
+        .thenReturn(Optional.of(hold.getWallet()));
+    when(holds.findById(holdId)).thenReturn(Optional.of(hold));
+    when(ledger.save(any(LedgerEntry.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    walletService.convertHold(holdId);
+
+    InOrder lockOrder = inOrder(holds, wallets, entityManager);
+    lockOrder.verify(holds).findWalletIdById(holdId);
+    lockOrder.verify(wallets).findByIdForUpdate(hold.getWallet().getId());
+    lockOrder.verify(holds).findById(holdId);
+    lockOrder.verify(entityManager).refresh(hold);
   }
 
   @Test
