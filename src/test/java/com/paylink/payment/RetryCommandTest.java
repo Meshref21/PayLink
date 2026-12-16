@@ -11,13 +11,17 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.ConfigService;
 import com.paylink.account.Agent;
+import com.paylink.account.User;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
 import com.paylink.biller.BillerResponse;
 import com.paylink.catalog.Biller;
+import com.paylink.catalog.BillerService;
+import com.paylink.payment.dto.PaymentResponse;
 import com.paylink.shared.money.Money;
 import com.paylink.wallet.Hold;
 import com.paylink.wallet.HoldRepository;
@@ -28,6 +32,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -45,10 +51,16 @@ class RetryCommandTest {
     private final WalletService walletService = mock(WalletService.class);
     private final HoldRepository holds = mock(HoldRepository.class);
     private final ConfigService config = mock(ConfigService.class);
+    private final IdempotencyRecordRepository idempotencyRecords =
+            mock(IdempotencyRecordRepository.class);
+    private final ApplicationEventPublisher eventPublisher =
+            mock(ApplicationEventPublisher.class);
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private final Hold hold = new Hold();
 
     private final Biller biller = new Biller("ElectroCo", "ELECTROCO");
     private Payment payment;
+    private IdempotencyRecord idempotencyRecord;
 
     static TransactionTemplate noopTx() {
         return new TransactionTemplate(new PlatformTransactionManager() {
@@ -66,20 +78,39 @@ class RetryCommandTest {
         payment.setId(UUID.randomUUID());
         payment.setReferenceCode("PAY-1");
         payment.setBiller(biller);
+        payment.setService(new BillerService(
+                biller, "ELECTRICITY", new BigDecimal("1.00"), new BigDecimal("1000.00")));
         payment.setFeeAmount(new BigDecimal("2.50"));
+        payment.setAmount(new BigDecimal("100.00"));
+        payment.setTotalAmount(new BigDecimal("102.50"));
+        User customer = mock(User.class);
+        when(customer.getId()).thenReturn(UUID.randomUUID());
+        payment.setCustomer(customer);
 
         hold.setId(UUID.randomUUID());
         hold.setPaymentId(payment.getId());
+
+        idempotencyRecord = new IdempotencyRecord();
+        idempotencyRecord.setPaymentId(payment.getId());
+        idempotencyRecord.setOriginalResult("{\"stale\":true}");
 
         when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
         when(payments.findByIdForUpdate(payment.getId())).thenReturn(Optional.of(payment));
         when(factory.getAdapter(biller)).thenReturn(adapter);
         when(holds.findByPaymentId(payment.getId())).thenReturn(Optional.of(hold));
+        when(idempotencyRecords.findByPaymentId(payment.getId()))
+                .thenReturn(Optional.of(idempotencyRecord));
     }
 
     private RetryCommand command() {
         return new RetryCommand(payment.getId(), 1, payments, transitions, factory, audit,
                 walletService, holds, config, noopTx());
+    }
+
+    private RetryCommand commandWithOutcomes() {
+        return new RetryCommand(payment.getId(), 1, payments, transitions, factory, audit,
+                walletService, holds, config, idempotencyRecords, objectMapper,
+                eventPublisher, noopTx());
     }
 
     private void biller(String status, boolean timedOut) {
@@ -219,5 +250,59 @@ class RetryCommandTest {
         verify(walletService, never()).creditCommission(any(), any(), any(), any());
         verify(walletService, never()).walletOfUser(any());
         verify(audit, never()).record(any(), eq("COMMISSION_CREDITED"), any(), any(), any());
+    }
+
+    @Test
+    void confirmedReQueryRefreshesIdempotencyAndPublishesCompletedOutcome() throws Exception {
+        biller("CONFIRMED", false);
+
+        assertThat(commandWithOutcomes().execute()).isEqualTo(RetryCommand.Outcome.CONFIRMED);
+
+        PaymentResponse replayed = objectMapper.readValue(
+                idempotencyRecord.getOriginalResult(), PaymentResponse.class);
+        assertThat(replayed.state()).isEqualTo(PaymentStatus.COMPLETED);
+        verify(idempotencyRecords).save(idempotencyRecord);
+
+        ArgumentCaptor<PaymentOutcomeEvent> event = ArgumentCaptor.forClass(PaymentOutcomeEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().status()).isEqualTo(PaymentStatus.COMPLETED);
+        assertThat(event.getValue().paymentId()).isEqualTo(payment.getId());
+    }
+
+    @Test
+    void refusedReQueryRefreshesIdempotencyPublishesFailedAndAuditsRefund() throws Exception {
+        biller("REFUSED", false);
+
+        assertThat(commandWithOutcomes().execute()).isEqualTo(RetryCommand.Outcome.REFUSED);
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        PaymentResponse replayed = objectMapper.readValue(
+                idempotencyRecord.getOriginalResult(), PaymentResponse.class);
+        assertThat(replayed.state()).isEqualTo(PaymentStatus.REFUNDED);
+        verify(idempotencyRecords).save(idempotencyRecord);
+
+        ArgumentCaptor<PaymentOutcomeEvent> event = ArgumentCaptor.forClass(PaymentOutcomeEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().status()).isEqualTo(PaymentStatus.FAILED);
+
+        verify(audit).record(
+                eq("SYSTEM"),
+                eq("PAYMENT_REFUNDED"),
+                contains("Biller refused on re-query 1"),
+                eq("PAYMENT"),
+                eq("PAY-1"));
+    }
+
+    @Test
+    void refusedReQueryRunTwiceReleasesHoldAndRefundsOnlyOnce() {
+        biller("REFUSED", false);
+
+        assertThat(commandWithOutcomes().execute()).isEqualTo(RetryCommand.Outcome.REFUSED);
+        assertThat(commandWithOutcomes().execute()).isEqualTo(RetryCommand.Outcome.SKIPPED);
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        verify(walletService, times(1)).releaseHold(hold.getId());
+        verify(audit, times(1)).record(
+                eq("SYSTEM"), eq("PAYMENT_REFUNDED"), anyString(), eq("PAYMENT"), eq("PAY-1"));
     }
 }
