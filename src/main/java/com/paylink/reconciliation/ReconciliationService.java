@@ -1,18 +1,54 @@
 package com.paylink.reconciliation;
 
+import com.paylink.audit.AuditRecorder;
+import com.paylink.catalog.BillerRepository;
 import com.paylink.payment.Payment;
+import com.paylink.payment.PaymentRepository;
 import com.paylink.payment.PaymentStatus;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
 
 /** Compares PayLink payment records against a biller's settlement file (FR-26). */
+@Service
 public class ReconciliationService {
 
   static final String FILE_STATUS_PAID = "PAID";
   static final String FILE_STATUS_FAILED = "FAILED";
+
+  private final PaymentRepository payments;
+  private final SettlementReportRepository reports;
+  private final BillerRepository billers;
+  private final AuditRecorder auditRecorder;
+
+  ReconciliationService() {
+    this(null, null, null, null);
+  }
+
+  /** Creates the service with persistence and audit dependencies for reconciliation runs. */
+  @Autowired
+  public ReconciliationService(
+      PaymentRepository payments,
+      SettlementReportRepository reports,
+      BillerRepository billers,
+      AuditRecorder auditRecorder) {
+    this.payments = payments;
+    this.reports = reports;
+    this.billers = billers;
+    this.auditRecorder = auditRecorder;
+  }
+
+  /** Runs and persists nightly reconciliation for a biller and settlement date. */
+  public SettlementReport reconcile(
+      UUID billerId, LocalDate settlementDate, List<SettlementRecord> file, String actor) {
+    throw new UnsupportedOperationException("Not implemented yet");
+  }
 
   /** Compares PayLink payments in a settlement window with rows from the biller's CSV file. */
   public List<Discrepancy> compare(List<Payment> paylinkPayments, List<SettlementRecord> file) {
