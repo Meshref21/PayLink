@@ -56,6 +56,13 @@ public interface WalletService {
    */
   LedgerEntry creditCommission(UUID walletId, UUID paymentId, Money commission, String description);
 
+  /**
+   * Credits a completed payment's total back to the wallet's available balance as a
+   * {@link LedgerEntryType#REFUND} entry (FR-27). Called when support approves a refund
+   * request; the payment module records the state transition and audit row.
+   */
+  LedgerEntry refundPayment(UUID walletId, UUID paymentId, Money amount, String description);
+
   /** Resolves the hold identifier associated with {@code paymentId}. */
   UUID holdIdForPayment(UUID paymentId);
 

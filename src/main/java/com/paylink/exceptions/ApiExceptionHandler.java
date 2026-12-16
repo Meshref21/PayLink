@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -24,10 +25,16 @@ public class ApiExceptionHandler {
   @ExceptionHandler({
     WalletNotFoundException.class,
     CatalogNotFoundException.class,
-    PaymentNotFoundException.class
+    PaymentNotFoundException.class,
+    RefundRequestNotFoundException.class
   })
   public ResponseEntity<Map<String, String>> notFound(RuntimeException e) {
     return status(HttpStatus.NOT_FOUND, e.getMessage());
+  }
+
+  @ExceptionHandler(AccessDeniedException.class)
+  public ResponseEntity<Map<String, String>> forbidden(AccessDeniedException e) {
+    return status(HttpStatus.FORBIDDEN, e.getMessage());
   }
 
   @ExceptionHandler({
