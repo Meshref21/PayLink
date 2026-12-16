@@ -6,22 +6,43 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Compares PayLink payment records against a biller's settlement file (FR-26). */
 public class ReconciliationService {
 
+  static final String FILE_STATUS_PAID = "PAID";
+  static final String FILE_STATUS_FAILED = "FAILED";
+
   /** Compares PayLink payments in a settlement window with rows from the biller's CSV file. */
   public List<Discrepancy> compare(List<Payment> paylinkPayments, List<SettlementRecord> file) {
+    Map<String, SettlementRecord> fileByRef = indexFile(file);
+    Map<String, Payment> paylinkByRef = indexPaylink(paylinkPayments);
+
+    List<Discrepancy> discrepancies = new ArrayList<>();
+    discrepancies.addAll(findPaylinkSideDiscrepancies(paylinkByRef, fileByRef));
+    discrepancies.addAll(findFileOnlyDiscrepancies(fileByRef, paylinkByRef));
+    return discrepancies;
+  }
+
+  private static Map<String, SettlementRecord> indexFile(List<SettlementRecord> file) {
     Map<String, SettlementRecord> fileByRef = new LinkedHashMap<>();
     for (SettlementRecord row : file) {
       fileByRef.putIfAbsent(row.referenceCode(), row);
     }
+    return fileByRef;
+  }
 
+  private static Map<String, Payment> indexPaylink(List<Payment> paylinkPayments) {
     Map<String, Payment> paylinkByRef = new LinkedHashMap<>();
     for (Payment payment : paylinkPayments) {
       paylinkByRef.putIfAbsent(payment.getReferenceCode(), payment);
     }
+    return paylinkByRef;
+  }
 
+  private static List<Discrepancy> findPaylinkSideDiscrepancies(
+      Map<String, Payment> paylinkByRef, Map<String, SettlementRecord> fileByRef) {
     List<Discrepancy> discrepancies = new ArrayList<>();
     for (Payment payment : paylinkByRef.values()) {
       if (isIgnored(payment.getStatus())) {
@@ -39,12 +60,14 @@ public class ReconciliationService {
         }
         continue;
       }
-      Discrepancy mismatch = compareMatched(payment, row);
-      if (mismatch != null) {
-        discrepancies.add(mismatch);
-      }
+      compareMatched(payment, row).ifPresent(discrepancies::add);
     }
+    return discrepancies;
+  }
 
+  private static List<Discrepancy> findFileOnlyDiscrepancies(
+      Map<String, SettlementRecord> fileByRef, Map<String, Payment> paylinkByRef) {
+    List<Discrepancy> discrepancies = new ArrayList<>();
     for (SettlementRecord row : fileByRef.values()) {
       if (!paylinkByRef.containsKey(row.referenceCode())) {
         discrepancies.add(
@@ -58,24 +81,26 @@ public class ReconciliationService {
     return discrepancies;
   }
 
-  private static Discrepancy compareMatched(Payment payment, SettlementRecord row) {
+  private static Optional<Discrepancy> compareMatched(Payment payment, SettlementRecord row) {
     if (payment.getAmount().compareTo(row.amount()) != 0) {
-      return new Discrepancy(
-          payment.getReferenceCode(),
-          DiscrepancyKind.AMOUNT_MISMATCH,
-          formatPaylinkValue(payment),
-          formatSettlementValue(row));
+      return Optional.of(
+          new Discrepancy(
+              payment.getReferenceCode(),
+              DiscrepancyKind.AMOUNT_MISMATCH,
+              formatPaylinkValue(payment),
+              formatSettlementValue(row)));
     }
     boolean paylinkNotPaid = paylinkSaysNotPaid(payment.getStatus());
-    boolean fileNotPaid = "FAILED".equals(row.status());
+    boolean fileNotPaid = FILE_STATUS_FAILED.equals(row.status());
     if (paylinkNotPaid != fileNotPaid) {
-      return new Discrepancy(
-          payment.getReferenceCode(),
-          DiscrepancyKind.STATUS_MISMATCH,
-          formatPaylinkValue(payment),
-          formatSettlementValue(row));
+      return Optional.of(
+          new Discrepancy(
+              payment.getReferenceCode(),
+              DiscrepancyKind.STATUS_MISMATCH,
+              formatPaylinkValue(payment),
+              formatSettlementValue(row)));
     }
-    return null;
+    return Optional.empty();
   }
 
   private static boolean paylinkSaysNotPaid(PaymentStatus status) {
