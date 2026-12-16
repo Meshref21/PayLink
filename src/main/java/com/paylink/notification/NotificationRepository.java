@@ -8,5 +8,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
   List<Notification> findByPayment_IdOrderByCreatedAtAsc(UUID paymentId);
 
+  List<Notification> findByPayment_IdOrderByCreatedAtAscIdAsc(UUID paymentId);
+
   List<Notification> findByStatusOrderByCreatedAtAsc(NotificationStatus status);
 }
