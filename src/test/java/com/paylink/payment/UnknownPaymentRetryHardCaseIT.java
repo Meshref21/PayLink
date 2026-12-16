@@ -46,7 +46,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Integration tests for hard case #2: timed-out payments remain Unknown until
  * re-query settles them.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"paylink.retry.poll-ms=200"})
 @Testcontainers
 class UnknownPaymentRetryHardCaseIT {
 
@@ -170,11 +172,66 @@ class UnknownPaymentRetryHardCaseIT {
 
         assertThat(paymentState(paymentId)).isEqualTo("REFUNDED");
         assertThat(holdStatus(paymentId)).isEqualTo("RELEASED");
-        assertThat(ledgerCount(paymentId, "HOLD_RELEASED")).isPositive();
+        assertThat(ledgerCount(paymentId, "HOLD_RELEASED")).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'PAYMENT_REFUNDED' "
+                        + "AND entity_id = ?",
+                Integer.class,
+                flow.payment().referenceCode())).isEqualTo(1);
+        assertThat(jdbc.queryForList(
+                "SELECT to_state FROM payment_status_transitions "
+                        + "WHERE payment_id = ? ORDER BY changed_at ASC",
+                String.class,
+                paymentId)).containsExactly(
+                        "INITIATED", "FUNDS_HELD", "SENT_TO_BILLER",
+                        "UNKNOWN", "FAILED", "REFUNDED");
         BalanceResponse restored = balance(flow.token()).getBody();
         assertThat(restored.available()).isEqualByComparingTo("500.00");
         assertThat(restored.held()).isEqualByComparingTo("0.00");
         assertThat(retryScheduled(paymentId)).isFalse();
+    }
+
+    @Test
+    void refusedRequeryReplayOfIdempotencyKeyReturnsRefunded() {
+        String key = "retry-refund-" + UUID.randomUUID();
+        PaymentFlow flow = submitTimedOutPayment(key);
+        UUID paymentId = flow.payment().paymentId();
+        assertThat(flow.payment().state()).isEqualTo(PaymentStatus.UNKNOWN);
+        queryAnswer.set(new BillerResponse(null, "EC-RETRY-3", "REFUSED", "Refused", false));
+
+        assertThat(retryScheduler.runNow(paymentId, 1))
+                .isEqualTo(RetryCommand.Outcome.REFUSED);
+
+        ResponseEntity<PaymentResponse> replay = rest.exchange(
+                "/api/payments",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        new CreatePaymentRequest(
+                                ELECTRO_SERVICE, AMOUNT, Map.of("meterNumber", "EL-1001")),
+                        bearer(flow.token(), key)),
+                PaymentResponse.class);
+        assertThat(replay.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(replay.getBody()).isNotNull();
+        assertThat(replay.getBody().state()).isEqualTo(PaymentStatus.REFUNDED);
+    }
+
+    @Test
+    void scheduledRequeryLoopResolvesDueUnknownPayment() {
+        PaymentFlow flow = submitTimedOutPayment();
+        UUID paymentId = flow.payment().paymentId();
+        queryAnswer.set(new BillerResponse(null, "EC-POLL-1", "CONFIRMED", "Confirmed", false));
+        // Make the planned first re-query due now; the @Scheduled loop must pick it up.
+        jdbc.update(
+                "UPDATE payments SET next_retry_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' "
+                        + "WHERE id = ?",
+                paymentId);
+
+        awaitScheduledRetryResolved(paymentId);
+
+        assertThat(paymentState(paymentId)).isEqualTo("COMPLETED");
+        assertThat(retryAttempts(paymentId)).isEqualTo(1);
+        assertThat(retryScheduled(paymentId)).isFalse();
+        assertThat(holdStatus(paymentId)).isEqualTo("CONVERTED");
     }
 
     @Test
@@ -200,6 +257,10 @@ class UnknownPaymentRetryHardCaseIT {
     }
 
     private PaymentFlow submitTimedOutPayment() {
+        return submitTimedOutPayment(null);
+    }
+
+    private PaymentFlow submitTimedOutPayment(String idempotencyKey) {
         String phone = "010" + String.format(
                 "%08d", Math.abs(UUID.randomUUID().hashCode()) % 100_000_000);
         String password = "Strong-password-123";
@@ -213,7 +274,7 @@ class UnknownPaymentRetryHardCaseIT {
         rest.exchange(
                 "/wallet/topup",
                 HttpMethod.POST,
-                new HttpEntity<>(new TopUpRequest(new BigDecimal("500.00"), "card"), bearer(token)),
+                new HttpEntity<>(new TopUpRequest(new BigDecimal("500.00"), "card"), bearer(token, null)),
                 TopUpResponse.class);
 
         ResponseEntity<PaymentResponse> paid = rest.exchange(
@@ -222,14 +283,34 @@ class UnknownPaymentRetryHardCaseIT {
                 new HttpEntity<>(
                         new CreatePaymentRequest(
                                 ELECTRO_SERVICE, AMOUNT, Map.of("meterNumber", "EL-1001")),
-                        bearer(token)),
+                        bearer(token, idempotencyKey)),
                 PaymentResponse.class);
         return new PaymentFlow(token, paid.getStatusCode(), paid.getBody());
     }
 
+    private void awaitScheduledRetryResolved(UUID paymentId) {
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(15).toNanos();
+        while (System.nanoTime() < deadline) {
+            if ("COMPLETED".equals(paymentState(paymentId))
+                    && retryAttempts(paymentId) == 1
+                    && !retryScheduled(paymentId)) {
+                return;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for retry", e);
+            }
+        }
+        assertThat(paymentState(paymentId)).isEqualTo("COMPLETED");
+        assertThat(retryAttempts(paymentId)).isEqualTo(1);
+        assertThat(retryScheduled(paymentId)).isFalse();
+    }
+
     private ResponseEntity<BalanceResponse> balance(String token) {
         return rest.exchange(
-                "/wallet/balance", HttpMethod.GET, new HttpEntity<>(bearer(token)), BalanceResponse.class);
+                "/wallet/balance", HttpMethod.GET, new HttpEntity<>(bearer(token, null)), BalanceResponse.class);
     }
 
     private UUID holdId(UUID paymentId) {
@@ -274,9 +355,16 @@ class UnknownPaymentRetryHardCaseIT {
     }
 
     private static HttpHeaders bearer(String token) {
+        return bearer(token, null);
+    }
+
+    private static HttpHeaders bearer(String token, String idempotencyKey) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
+        if (idempotencyKey != null) {
+            headers.set("Idempotency-Key", idempotencyKey);
+        }
         return headers;
     }
 

@@ -192,12 +192,34 @@ class AgentCommissionIntegrationTest {
         assertThat(paid.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         PaymentResponse payment = paid.getBody();
         assertThat(payment).isNotNull();
-        // Sync refusals currently end FAILED (refund flow is Wave 5 Task 3); never COMPLETED.
-        assertThat(payment.state()).isIn(PaymentStatus.FAILED, PaymentStatus.REFUNDED);
+        // A refused payment is refunded end-to-end: terminal REFUNDED (Wave 5 Task 3).
+        assertThat(payment.state()).isEqualTo(PaymentStatus.REFUNDED);
 
         BalanceResponse balance = balanceOf(agent.token());
         assertThat(balance.available()).isEqualByComparingTo("500.00");
         assertThat(balance.held()).isEqualByComparingTo("0.00");
+
+        List<String> transitions = jdbc.queryForList(
+                "SELECT to_state FROM payment_status_transitions "
+                        + "WHERE payment_id = ? ORDER BY changed_at ASC",
+                String.class,
+                payment.paymentId());
+        assertThat(transitions).containsExactly(
+                "INITIATED", "FUNDS_HELD", "SENT_TO_BILLER", "FAILED", "REFUNDED");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM holds WHERE payment_id = ?",
+                String.class,
+                payment.paymentId())).isEqualTo("RELEASED");
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ledger_entries "
+                        + "WHERE payment_id = ? AND entry_type = 'HOLD_RELEASED'",
+                Integer.class,
+                payment.paymentId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'PAYMENT_REFUNDED' "
+                        + "AND entity_id = ?",
+                Integer.class,
+                payment.referenceCode())).isEqualTo(1);
 
         Integer commissionRows = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM ledger_entries "

@@ -159,7 +159,9 @@ class NotificationHardCaseIT {
         pay(token, "notify-failed-" + UUID.randomUUID());
 
     assertThat(failed.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-    assertThat(failed.getBody().state()).isEqualTo(PaymentStatus.FAILED);
+    // Refused payments are refunded to terminal REFUNDED; the customer is still notified
+    // with the "failed" message (Wave 5 Task 3, Option A).
+    assertThat(failed.getBody().state()).isEqualTo(PaymentStatus.REFUNDED);
     List<Map<String, Object>> failedNotifications = notificationsFor(failed.getBody().paymentId());
     assertThat(failedNotifications).hasSize(2);
     assertThat(failedNotifications)
