@@ -1,6 +1,7 @@
 package com.paylink.wallet;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.paylink.account.AccountStatusGuard;
 import com.paylink.config.SecurityConfig;
 import com.paylink.shared.money.Money;
 import java.math.BigDecimal;
@@ -33,6 +35,7 @@ class WalletControllerTest {
   @Autowired private MockMvc mvc;
 
   @MockBean private WalletService walletService;
+  @MockBean private AccountStatusGuard accountStatusGuard;
 
   private UUID userId;
   private UUID walletId;
@@ -89,6 +92,26 @@ class WalletControllerTest {
         .andExpect(jsonPath("$.newBalance").value(95.0));
 
     verify(walletService).topUp(walletId, Money.egp("15.00"), "cash");
+  }
+
+  @Test
+  void blockedCustomerCannotTopUp() throws Exception {
+    doThrow(new IllegalStateException("Account is blocked. Please contact support"))
+        .when(accountStatusGuard)
+        .requireActive(userId);
+
+    mvc.perform(
+            post("/wallet/topup")
+                .with(
+                    jwt()
+                        .jwt(token -> token.subject(userId.toString()))
+                        .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amount\":15.00,\"source\":\"cash\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Account is blocked. Please contact support"));
+
+    verify(walletService, never()).topUp(any(UUID.class), any(), any());
   }
 
   @Test

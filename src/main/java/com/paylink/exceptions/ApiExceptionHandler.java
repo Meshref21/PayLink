@@ -24,10 +24,16 @@ public class ApiExceptionHandler {
   @ExceptionHandler({
     WalletNotFoundException.class,
     CatalogNotFoundException.class,
-    PaymentNotFoundException.class
+    PaymentNotFoundException.class,
+    SupportAccountNotFoundException.class
   })
   public ResponseEntity<Map<String, String>> notFound(RuntimeException e) {
     return status(HttpStatus.NOT_FOUND, e.getMessage());
+  }
+
+  @ExceptionHandler(SupportActionNotPermittedException.class)
+  public ResponseEntity<Map<String, String>> forbidden(SupportActionNotPermittedException e) {
+    return status(HttpStatus.FORBIDDEN, e.getMessage());
   }
 
   @ExceptionHandler({

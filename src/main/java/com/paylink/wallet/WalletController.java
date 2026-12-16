@@ -1,5 +1,6 @@
 package com.paylink.wallet;
 
+import com.paylink.account.AccountStatusGuard;
 import com.paylink.shared.money.Money;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -23,9 +24,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class WalletController {
 
   private final WalletService walletService;
+  private final AccountStatusGuard accountStatusGuard;
 
-  public WalletController(WalletService walletService) {
+  public WalletController(
+      WalletService walletService, AccountStatusGuard accountStatusGuard) {
     this.walletService = walletService;
+    this.accountStatusGuard = accountStatusGuard;
   }
 
   @GetMapping("/balance")
@@ -43,7 +47,9 @@ public class WalletController {
   @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
   public TopUpResponse topUp(
       @AuthenticationPrincipal Jwt principal, @RequestBody TopUpRequest request) {
-    Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
+    UUID userId = userIdFrom(principal);
+    accountStatusGuard.requireActive(userId);
+    Wallet wallet = walletService.walletOfUser(userId);
     Money amount = Money.of(request.amount(), wallet.getCurrency());
     LedgerEntry entry = walletService.topUp(wallet.getId(), amount, request.source());
     return new TopUpResponse(

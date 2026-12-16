@@ -8,5 +8,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface PaymentStatusTransitionRepository
     extends JpaRepository<PaymentStatusTransition, UUID> {
 
-  List<PaymentStatusTransition> findByPaymentIdOrderByChangedAtAsc(UUID paymentId);
+  List<PaymentStatusTransition> findByPaymentIdOrderByChangedAtAscIdAsc(UUID paymentId);
 }
