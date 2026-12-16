@@ -4,4 +4,8 @@ target/
 .vscode
 work-plan-option-B-subsystem-waves.md
 postman
+.postman
+bin/
+requests.http
+mock-billers-contract.md
 

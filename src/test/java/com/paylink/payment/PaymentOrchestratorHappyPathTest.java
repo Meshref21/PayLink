@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.ConfigService;
 import com.paylink.account.AccountStatus;
+import com.paylink.account.Agent;
 import com.paylink.account.Customer;
 import com.paylink.account.UserRepository;
 import com.paylink.account.VerificationLevel;
@@ -386,5 +387,37 @@ class PaymentOrchestratorHappyPathTest {
         verify(fraudChain, never()).check(any());
         verify(walletService, never()).holdFunds(any(), any(), any());
         verify(adapter, never()).pay(any());
+    }
+
+    @Test
+    void fraudRejectedAgentPaymentCreditsNoCommission() {
+        UUID agentId = UUID.randomUUID();
+        Agent agent = new Agent();
+        agent.setId(agentId);
+        agent.setVerificationLevel(VerificationLevel.BASIC);
+        agent.setStatus(AccountStatus.ACTIVE);
+        Wallet agentWallet = new Wallet();
+        agentWallet.setId(UUID.randomUUID());
+        agentWallet.setUser(agent);
+        agentWallet.setCurrency(Money.EGP);
+        agentWallet.setStatus(WalletStatus.ACTIVE);
+        when(users.findById(agentId)).thenReturn(Optional.of(agent));
+        when(walletService.walletOfUser(agentId)).thenReturn(agentWallet);
+        when(feeService.feeFor(serviceId, Money.egp("100.01"))).thenReturn(Money.egp("2.50"));
+        when(fraudChain.check(any(Payment.class))).thenReturn(FraudResult.reject("limit"));
+        when(payments.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> orchestrator.payBill(
+                agentId,
+                new CreatePaymentRequest(serviceId, new BigDecimal("100.01"),
+                        Map.of("meterNumber", "EL-1001")),
+                "idem-agent-reject"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(walletService, never()).creditCommission(any(), any(), any(), any());
+        verify(walletService, never()).holdFunds(any(), any(), any());
+        verify(auditRecorder, never()).record(
+                any(), org.mockito.ArgumentMatchers.eq("COMMISSION_CREDITED"),
+                any(), any(), any());
     }
 }

@@ -2,6 +2,9 @@ package com.paylink.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -9,13 +12,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.paylink.ConfigService;
+import com.paylink.account.Agent;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
 import com.paylink.biller.BillerResponse;
 import com.paylink.catalog.Biller;
+import com.paylink.shared.money.Money;
 import com.paylink.wallet.Hold;
 import com.paylink.wallet.HoldRepository;
+import com.paylink.wallet.Wallet;
 import com.paylink.wallet.WalletService;
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -163,5 +169,55 @@ class RetryCommandTest {
         assertThat(command().execute()).isEqualTo(RetryCommand.Outcome.SKIPPED);
 
         verify(transitions, never()).save(any());
+    }
+
+    @Test
+    void confirmedReQueryForAgentCreditsCommissionOnceAndAudits() {
+        Agent agent = new Agent();
+        agent.setId(UUID.randomUUID());
+        Wallet agentWallet = new Wallet();
+        agentWallet.setId(UUID.randomUUID());
+        payment.setAgent(agent);
+        when(walletService.walletOfUser(agent.getId())).thenReturn(agentWallet);
+        biller("CONFIRMED", false);
+
+        assertThat(command().execute()).isEqualTo(RetryCommand.Outcome.CONFIRMED);
+
+        verify(walletService, times(1)).creditCommission(
+                eq(agentWallet.getId()),
+                eq(payment.getId()),
+                eq(Money.egp("1.00")),
+                contains("Agent commission"));
+        verify(audit).record(
+                eq("SYSTEM"),
+                eq("COMMISSION_CREDITED"),
+                anyString(),
+                eq("PAYMENT"),
+                eq("PAY-1"));
+    }
+
+    @Test
+    void confirmedReQueryForCustomerCreditsNoCommission() {
+        biller("CONFIRMED", false);
+
+        assertThat(command().execute()).isEqualTo(RetryCommand.Outcome.CONFIRMED);
+
+        verify(walletService, never()).creditCommission(any(), any(), any(), any());
+        verify(walletService, never()).walletOfUser(any());
+        verify(audit, never()).record(any(), eq("COMMISSION_CREDITED"), any(), any(), any());
+    }
+
+    @Test
+    void refusedReQueryForAgentCreditsNoCommission() {
+        Agent agent = new Agent();
+        agent.setId(UUID.randomUUID());
+        payment.setAgent(agent);
+        biller("REFUSED", false);
+
+        assertThat(command().execute()).isEqualTo(RetryCommand.Outcome.REFUSED);
+
+        verify(walletService, never()).creditCommission(any(), any(), any(), any());
+        verify(walletService, never()).walletOfUser(any());
+        verify(audit, never()).record(any(), eq("COMMISSION_CREDITED"), any(), any(), any());
     }
 }
