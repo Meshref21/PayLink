@@ -384,6 +384,109 @@ class TopUpNetCallbackHardCaseIT {
     assertThat(commissionAmount).isEqualByComparingTo("0.60");
   }
 
+  @Test
+  void agentFailedCallbackCreditsNoCommissionAndReleasesHold() {
+    String agentToken = registerAgentAndTopUp("200.00");
+
+    PaymentResponse payment =
+        rest.exchange(
+                "/api/payments",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                    new CreatePaymentRequest(
+                        TOPUP_SERVICE,
+                        new BigDecimal("100.00"),
+                        Map.of("phone_number", "01000000000")),
+                    bearer(agentToken)),
+                PaymentResponse.class)
+            .getBody();
+    assertThat(payment).isNotNull();
+    assertThat(payment.state()).isEqualTo(PaymentStatus.SENT_TO_BILLER);
+    assertThat(countCommission(payment.paymentId())).isZero();
+
+    ResponseEntity<TopUpNetCallbackResponse> failedCallback =
+        rest.postForEntity(
+            "/api/callbacks/topupnet",
+            new TopUpNetCallbackRequest(
+                payment.referenceCode(), "TUN-AGENT-FAIL", "FAILED", "Carrier rejected top-up"),
+            TopUpNetCallbackResponse.class);
+    assertThat(failedCallback.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(failedCallback.getBody().result()).isEqualTo("PROCESSED");
+    assertThat(failedCallback.getBody().paymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+
+    assertThat(countCommission(payment.paymentId())).isZero();
+    Integer commissionAudits =
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'COMMISSION_CREDITED' AND entity_id = ?",
+            Integer.class,
+            payment.referenceCode());
+    assertThat(commissionAudits).isZero();
+
+    BalanceResponse balance = balanceOf(agentToken);
+    assertThat(balance.available()).isEqualByComparingTo("200.00");
+    assertThat(balance.held()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void duplicateSuccessCallbackForAgentCreditsCommissionOnce() {
+    String agentToken = registerAgentAndTopUp("500.00");
+
+    PaymentResponse payment =
+        rest.exchange(
+                "/api/payments",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                    new CreatePaymentRequest(
+                        TOPUP_SERVICE,
+                        new BigDecimal("100.00"),
+                        Map.of("phone_number", "01012345678")),
+                    bearer(agentToken)),
+                PaymentResponse.class)
+            .getBody();
+    assertThat(payment).isNotNull();
+    assertThat(payment.state()).isEqualTo(PaymentStatus.SENT_TO_BILLER);
+    assertThat(countCommission(payment.paymentId())).isZero();
+
+    TopUpNetCallbackRequest callback =
+        new TopUpNetCallbackRequest(
+            payment.referenceCode(), "TUN-AGENT-OK", "SUCCESS", "Top-up completed");
+    ResponseEntity<TopUpNetCallbackResponse> first =
+        rest.postForEntity("/api/callbacks/topupnet", callback, TopUpNetCallbackResponse.class);
+    assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(first.getBody().paymentStatus()).isEqualTo(PaymentStatus.COMPLETED);
+
+    ResponseEntity<TopUpNetCallbackResponse> duplicate =
+        rest.postForEntity("/api/callbacks/topupnet", callback, TopUpNetCallbackResponse.class);
+    assertThat(duplicate.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(duplicate.getBody().result()).isEqualTo("DUPLICATE_IGNORED");
+    assertThat(duplicate.getBody().paymentStatus()).isEqualTo(PaymentStatus.COMPLETED);
+
+    assertThat(countCommission(payment.paymentId())).isEqualTo(1);
+    BigDecimal commissionAmount =
+        jdbc.queryForObject(
+            "SELECT amount FROM ledger_entries WHERE payment_id = ? AND entry_type = 'COMMISSION'",
+            BigDecimal.class,
+            payment.paymentId());
+    assertThat(commissionAmount).isEqualByComparingTo("0.60");
+    Integer commissionAudits =
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'COMMISSION_CREDITED' AND entity_id = ?",
+            Integer.class,
+            payment.referenceCode());
+    assertThat(commissionAudits).isEqualTo(1);
+
+    BalanceResponse balance = balanceOf(agentToken);
+    assertThat(balance.available()).isEqualByComparingTo("399.10");
+    assertThat(balance.held()).isEqualByComparingTo("0.00");
+  }
+
+  private Integer countCommission(UUID paymentId) {
+    return jdbc.queryForObject(
+        "SELECT COUNT(*) FROM ledger_entries WHERE payment_id = ? AND entry_type = 'COMMISSION'",
+        Integer.class,
+        paymentId);
+  }
+
   private String registerCustomerAndTopUp(String amount) {
     String phone = uniquePhone();
     String password = "Strong-password-123";

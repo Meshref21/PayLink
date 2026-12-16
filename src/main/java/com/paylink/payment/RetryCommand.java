@@ -1,7 +1,6 @@
 package com.paylink.payment;
 
 import com.paylink.ConfigService;
-import com.paylink.account.Agent;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
 import com.paylink.biller.BillerAdapterFactory;
@@ -9,7 +8,6 @@ import com.paylink.biller.BillerResponse;
 import com.paylink.shared.money.Money;
 import com.paylink.wallet.HoldRepository;
 import com.paylink.wallet.WalletService;
-import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -34,6 +32,7 @@ public class RetryCommand {
     private final HoldRepository holdRepository;
     private final ConfigService configService;
     private final TransactionTemplate txTemplate;
+    private final AgentCommissionPolicy commissionPolicy;
 
     public RetryCommand(
             UUID paymentId,
@@ -68,6 +67,8 @@ public class RetryCommand {
         this.holdRepository = holdRepository;
         this.configService = configService;
         this.txTemplate = txTemplate;
+        this.commissionPolicy =
+                new AgentCommissionPolicy(configService, walletService, auditRecorder);
     }
 
     public UUID paymentId() {
@@ -128,13 +129,7 @@ public class RetryCommand {
                                 payment.getId(), fee,
                                 "Service fee for retried payment " + payment.getReferenceCode());
                         if (payment.getAgent() != null) {
-                            Money commission = fee.multiply(resolveAgentCommissionRate(payment));
-                            if (commission.isPositive()) {
-                                walletService.creditCommission(
-                                        payment.getWallet().getId(), payment.getId(), commission,
-                                        "Agent commission for retried payment "
-                                                + payment.getReferenceCode());
-                            }
+                            commissionPolicy.creditOnCompletion(payment, "SYSTEM");
                         }
                     }
                 }
@@ -163,21 +158,6 @@ public class RetryCommand {
         auditRecorder.record("SYSTEM", "PAYMENT_RETRY_" + outcome, reason,
                 "PAYMENT", payment.getReferenceCode());
         return outcome;
-    }
-
-    private BigDecimal resolveAgentCommissionRate(Payment payment) {
-        try {
-            if (configService != null) {
-                return configService.getDecimal("commission.agent.percentage");
-            }
-        } catch (RuntimeException ignored) {
-            // Fall back to the Agent entity or the default 40% rate.
-        }
-        if (payment.getAgent() instanceof Agent agent
-                && agent.getCommissionRate() != null) {
-            return agent.getCommissionRate();
-        }
-        return new BigDecimal("0.40");
     }
 
     private static Outcome classify(BillerResponse answer) {

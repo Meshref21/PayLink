@@ -62,7 +62,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class PaymentOrchestrator {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PaymentOrchestrator.class);
-    private static final BigDecimal DEFAULT_AGENT_COMMISSION_RATE = new BigDecimal("0.40");
 
     private final BillerCatalogService billerCatalog;
     private final BillerAdapterFactory adapterFactory;
@@ -81,6 +80,7 @@ public class PaymentOrchestrator {
     private final Clock clock;
     private final ApplicationEventPublisher eventPublisher;
     private final RetryScheduler retryScheduler;
+    private final AgentCommissionPolicy commissionPolicy;
 
     /** Low-level routing constructor retained for direct adapter-routing tests. */
     public PaymentOrchestrator(
@@ -152,6 +152,8 @@ public class PaymentOrchestrator {
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.eventPublisher = eventPublisher;
         this.retryScheduler = retryScheduler;
+        this.commissionPolicy =
+                new AgentCommissionPolicy(configService, walletService, auditRecorder);
     }
 
     public BillerResponse inquire(BillerRequest request) {
@@ -529,22 +531,9 @@ public class PaymentOrchestrator {
                 managed.getId(),
                 fee,
                 "Service fee for payment " + managed.getReferenceCode());
-        if (managed.getAgent() != null && fee.isPositive()) {
-            Money commission = fee.multiply(resolveAgentCommissionRate(managed.getAgent()));
-            if (commission.isPositive()) {
-                walletService.creditCommission(
-                        managed.getWallet().getId(),
-                        managed.getId(),
-                        commission,
-                        "Agent commission for payment " + managed.getReferenceCode());
-                auditRecorder.record(
-                        "agent:" + managed.getAgent().getId(),
-                        "COMMISSION_CREDITED",
-                        "Credited " + commission + " commission for "
-                                + managed.getReferenceCode(),
-                        "PAYMENT",
-                        managed.getReferenceCode());
-            }
+        if (managed.getAgent() != null) {
+            commissionPolicy.creditOnCompletion(
+                    managed, "agent:" + managed.getAgent().getId());
         }
         auditRecorder.record(
                 actorWho,
@@ -554,22 +543,6 @@ public class PaymentOrchestrator {
                 managed.getReferenceCode());
         publishOutcome(managed, reason);
         return managed;
-    }
-
-    private BigDecimal resolveAgentCommissionRate(User agentUser) {
-        try {
-            BigDecimal configured = configService.getDecimal("commission.agent.percentage");
-            if (configured != null) {
-                return configured;
-            }
-        } catch (RuntimeException ignored) {
-            // Fall back to the Agent entity rate or default 40% if config is absent in a
-            // unit test.
-        }
-        if (agentUser instanceof Agent agent && agent.getCommissionRate() != null) {
-            return agent.getCommissionRate();
-        }
-        return DEFAULT_AGENT_COMMISSION_RATE;
     }
 
     private Payment lockPaymentById(UUID paymentId) {
