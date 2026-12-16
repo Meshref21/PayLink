@@ -12,19 +12,19 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Decides WHEN re-query commands run. The plan is stored on the payment (next_retry_at), so a
+ * Decides WHEN re-query commands run. The plan is stored on the payment
+ * (next_retry_at), so a
  * restart loses nothing. Delays and the attempt limit come from ConfigService.
- * After the last attempt the payment stays Unknown and waits for reconciliation:
+ * After the last attempt the payment stays Unknown and waits for
+ * reconciliation:
  * it is never refunded here.
  */
 @Component
-@EnableScheduling // remove if scheduling is already enabled elsewhere
 public class RetryScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(RetryScheduler.class);
@@ -73,7 +73,10 @@ public class RetryScheduler {
         this.txTemplate = txTemplate;
     }
 
-    /** Called when a payment becomes Unknown: plans attempt 1 after the first configured delay. */
+    /**
+     * Called when a payment becomes Unknown: plans attempt 1 after the first
+     * configured delay.
+     */
     public void schedulePayment(UUID paymentId) {
         txTemplate.executeWithoutResult(status -> payments.findById(paymentId).ifPresent(p -> {
             if (p.getNextRetryAt() != null || p.getRetryAttempts() > 0) {
@@ -126,7 +129,10 @@ public class RetryScheduler {
         return outcome;
     }
 
-    /** Delay before the given attempt (1-based) from "retry.unknown.delays_minutes", e.g. "1,5,15". */
+    /**
+     * Delay before the given attempt (1-based) from "retry.unknown.delays_minutes",
+     * e.g. "1,5,15".
+     */
     private Duration delayFor(int attemptNumber) {
         String[] minutes = config.get("retry.unknown.delays_minutes").split(",");
         int index = Math.min(attemptNumber, minutes.length) - 1;
