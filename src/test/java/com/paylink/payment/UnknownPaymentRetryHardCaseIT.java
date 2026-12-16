@@ -5,9 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.account.LoginRequest;
 import com.paylink.account.LoginResponse;
 import com.paylink.account.RegisterRequest;
@@ -20,10 +17,7 @@ import com.paylink.shared.money.Money;
 import com.paylink.wallet.BalanceResponse;
 import com.paylink.wallet.TopUpRequest;
 import com.paylink.wallet.TopUpResponse;
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -70,8 +64,6 @@ class UnknownPaymentRetryHardCaseIT {
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
-    private ObjectMapper objectMapper;
-    @Autowired
     private RetryScheduler retryScheduler;
 
     /**
@@ -110,20 +102,17 @@ class UnknownPaymentRetryHardCaseIT {
     }
 
     @Test
-    void paymentTimeoutKeepsHoldAndSchedulesFirstRequery() throws Exception {
+    void paymentTimeoutKeepsHoldAndSchedulesFirstRequery() {
         PaymentFlow flow = submitTimedOutPayment();
-        JsonNode responseJson = objectMapper.readTree(flow.rawResponse());
-        Map<String, Object> responseMap = objectMapper.readValue(
-                flow.rawResponse(), new TypeReference<>() {
-                });
-        PaymentResponse response = objectMapper.treeToValue(responseJson, PaymentResponse.class);
+        PaymentResponse response = flow.payment();
         UUID paymentId = response.paymentId();
         UUID holdId = holdId(paymentId);
+        BalanceResponse heldBalance = balance(flow.token()).getBody();
 
         SoftAssertions softly = new SoftAssertions();
         softly.assertThat(flow.status()).isEqualTo(HttpStatus.CREATED);
         softly.assertThat(response.state()).isEqualTo(PaymentStatus.UNKNOWN);
-        softly.assertThat(String.valueOf(responseMap.get("message")))
+        softly.assertThat(response.message())
                 .containsIgnoringCase("process");
         softly.assertThat(jdbc.queryForObject(
                 "SELECT state FROM payments WHERE id = ?", String.class, paymentId))
@@ -134,10 +123,14 @@ class UnknownPaymentRetryHardCaseIT {
         softly.assertThat(jdbc.queryForObject(
                 "SELECT amount FROM holds WHERE id = ?", BigDecimal.class, holdId))
                 .isEqualByComparingTo(TOTAL);
-        softly.assertThat(balance(flow.token()).getBody().held()).isEqualByComparingTo(TOTAL);
-        softly.assertThat(balance(flow.token()).getBody().available())
+        softly.assertThat(heldBalance.held()).isEqualByComparingTo(TOTAL);
+        softly.assertThat(heldBalance.available())
                 .isEqualByComparingTo("247.00");
-        softly.assertThat(ledgerCount(paymentId, "HOLD_RELEASED")).isZero();
+        List<Map<String, Object>> timeoutEntries = paymentLedger(paymentId);
+        softly.assertThat(timeoutEntries).hasSize(2);
+        softly.assertThat(timeoutEntries)
+                .extracting(row -> row.get("entry_type"))
+                .containsOnly("HOLD_PLACED");
         softly.assertThat(retryScheduled(paymentId)).isTrue();
         softly.assertThat(retryAttempts(paymentId)).isZero();
         softly.assertAll();
@@ -223,21 +216,15 @@ class UnknownPaymentRetryHardCaseIT {
                 new HttpEntity<>(new TopUpRequest(new BigDecimal("500.00"), "card"), bearer(token)),
                 TopUpResponse.class);
 
-        ResponseEntity<String> paid = rest.exchange(
+        ResponseEntity<PaymentResponse> paid = rest.exchange(
                 "/api/payments",
                 HttpMethod.POST,
                 new HttpEntity<>(
                         new CreatePaymentRequest(
                                 ELECTRO_SERVICE, AMOUNT, Map.of("meterNumber", "EL-1001")),
                         bearer(token)),
-                String.class);
-        PaymentResponse payment;
-        try {
-            payment = objectMapper.readValue(paid.getBody(), PaymentResponse.class);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not read payment response", exception);
-        }
-        return new PaymentFlow(token, paid.getStatusCode(), paid.getBody(), payment);
+                PaymentResponse.class);
+        return new PaymentFlow(token, paid.getStatusCode(), paid.getBody());
     }
 
     private ResponseEntity<BalanceResponse> balance(String token) {
@@ -294,6 +281,6 @@ class UnknownPaymentRetryHardCaseIT {
     }
 
     private record PaymentFlow(
-            String token, HttpStatusCode status, String rawResponse, PaymentResponse payment) {
+            String token, HttpStatusCode status, PaymentResponse payment) {
     }
 }
