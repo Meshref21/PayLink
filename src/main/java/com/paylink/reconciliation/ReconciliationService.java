@@ -1,19 +1,28 @@
 package com.paylink.reconciliation;
 
 import com.paylink.audit.AuditRecorder;
+import com.paylink.catalog.Biller;
 import com.paylink.catalog.BillerRepository;
+import com.paylink.exceptions.CatalogNotFoundException;
+import com.paylink.exceptions.DuplicateSettlementReportException;
 import com.paylink.payment.Payment;
 import com.paylink.payment.PaymentRepository;
 import com.paylink.payment.PaymentStatus;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Compares PayLink payment records against a biller's settlement file (FR-26). */
 @Service
@@ -21,6 +30,10 @@ public class ReconciliationService {
 
   static final String FILE_STATUS_PAID = "PAID";
   static final String FILE_STATUS_FAILED = "FAILED";
+
+  private static final ZoneId CAIRO_ZONE = ZoneId.of("Africa/Cairo");
+  private static final Set<PaymentStatus> EXCLUDED_STATUSES =
+      EnumSet.of(PaymentStatus.INITIATED, PaymentStatus.FUNDS_HELD, PaymentStatus.REJECTED);
 
   private final PaymentRepository payments;
   private final SettlementReportRepository reports;
@@ -45,9 +58,49 @@ public class ReconciliationService {
   }
 
   /** Runs and persists nightly reconciliation for a biller and settlement date. */
+  @Transactional
   public SettlementReport reconcile(
       UUID billerId, LocalDate settlementDate, List<SettlementRecord> file, String actor) {
-    throw new UnsupportedOperationException("Not implemented yet");
+    Biller biller =
+        billers
+            .findById(billerId)
+            .orElseThrow(() -> new CatalogNotFoundException("Biller not found: " + billerId));
+    if (reports.existsByBillerIdAndSettlementDate(billerId, settlementDate)) {
+      throw new DuplicateSettlementReportException(billerId, settlementDate);
+    }
+
+    Instant from = settlementDate.atStartOfDay(CAIRO_ZONE).toInstant();
+    Instant to = settlementDate.plusDays(1).atStartOfDay(CAIRO_ZONE).toInstant();
+    List<Payment> windowPayments =
+        payments.findForReconciliation(billerId, from, to, EXCLUDED_STATUSES);
+    List<Discrepancy> discrepancies = compare(windowPayments, file);
+
+    SettlementReport report =
+        new SettlementReport(
+            biller, settlementDate, windowPayments.size(), file.size(), discrepancies.size());
+    for (Discrepancy item : discrepancies) {
+      report.addDiscrepancy(
+          new SettlementDiscrepancy(
+              item.referenceCode(),
+              item.kind(),
+              buildDetails(item),
+              item.paylinkValue(),
+              item.settlementValue()));
+    }
+
+    SettlementReport saved;
+    try {
+      saved = reports.save(report);
+      reports.flush();
+    } catch (DataIntegrityViolationException e) {
+      throw new DuplicateSettlementReportException(billerId, settlementDate);
+    }
+
+    String why =
+        discrepancies.size() + " discrepancies for " + biller.getCode() + " on " + settlementDate;
+    auditRecorder.record(
+        actor, "RECONCILIATION_GENERATED", why, "SettlementReport", saved.getId().toString());
+    return saved;
   }
 
   /** Compares PayLink payments in a settlement window with rows from the biller's CSV file. */
@@ -59,6 +112,25 @@ public class ReconciliationService {
     discrepancies.addAll(findPaylinkSideDiscrepancies(paylinkByRef, fileByRef));
     discrepancies.addAll(findFileOnlyDiscrepancies(fileByRef, paylinkByRef));
     return discrepancies;
+  }
+
+  private static String buildDetails(Discrepancy discrepancy) {
+    return switch (discrepancy.kind()) {
+      case MISSING_ON_BILLER ->
+          "Present in PayLink (" + discrepancy.paylinkValue() + ") but missing in file";
+      case MISSING_ON_PAYLINK ->
+          "Present in file (" + discrepancy.settlementValue() + ") but missing in PayLink";
+      case AMOUNT_MISMATCH ->
+          "Amount mismatch: PayLink="
+              + discrepancy.paylinkValue()
+              + ", file="
+              + discrepancy.settlementValue();
+      case STATUS_MISMATCH ->
+          "Status mismatch: PayLink="
+              + discrepancy.paylinkValue()
+              + ", file="
+              + discrepancy.settlementValue();
+    };
   }
 
   private static Map<String, SettlementRecord> indexFile(List<SettlementRecord> file) {
