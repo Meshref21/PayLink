@@ -54,7 +54,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Coordinates bill inquiries and payments across catalog, limits, fees, wallet holds,
+ * Coordinates bill inquiries and payments across catalog, limits, fees, wallet
+ * holds,
  * idempotency, biller adapters, state transitions, and audit logging.
  */
 @Service
@@ -212,8 +213,10 @@ public class PaymentOrchestrator {
 
     /**
      * Executes the happy-path bill payment with idempotency protection:
-     * idempotency check -> fraud chain -> inquiry -> fee -> (hold + key in one TX) ->
-     * biller -> complete + fee income + audit + cache result (FR-9, FR-10, FR-12, FR-18, FR-19).
+     * idempotency check -> fraud chain -> inquiry -> fee -> (hold + key in one TX)
+     * ->
+     * biller -> complete + fee income + audit + cache result (FR-9, FR-10, FR-12,
+     * FR-18, FR-19).
      */
     public PaymentResponse payBill(
             UUID userId, CreatePaymentRequest request, String idempotencyKey) {
@@ -277,7 +280,8 @@ public class PaymentOrchestrator {
                             + inquiry.amountDue());
         }
 
-        // The client's idempotency key is attached only once the fraud check has passed.
+        // The client's idempotency key is attached only once the fraud check has
+        // passed.
         candidate.setIdempotencyKey(
                 providedKey != null ? providedKey : "PAY-" + UUID.randomUUID());
 
@@ -416,7 +420,8 @@ public class PaymentOrchestrator {
     }
 
     /**
-     * Processes an asynchronous TopUpNet callback idempotently under a pessimistic row lock
+     * Processes an asynchronous TopUpNet callback idempotently under a pessimistic
+     * row lock
      * (FR-14, Hard Case #6).
      */
     public TopUpNetCallbackResponse handleTopUpNetCallback(TopUpNetCallbackRequest callback) {
@@ -460,8 +465,8 @@ public class PaymentOrchestrator {
                 UUID holdId = walletService.holdIdForPayment(managed.getId());
                 String reason = (callback.transactionId() != null
                         && !callback.transactionId().isBlank())
-                        ? "TopUpNet callback confirmed: " + callback.transactionId()
-                        : "TopUpNet callback confirmed";
+                                ? "TopUpNet callback confirmed: " + callback.transactionId()
+                                : "TopUpNet callback confirmed";
                 managed = finalizeCompletedPayment(managed, holdId, "BILLER:TOPUP_NET", reason);
                 updateIdempotencyResultByPaymentId(managed.getId(), toPaymentResponse(managed));
                 return new TopUpNetCallbackResponse(
@@ -558,7 +563,8 @@ public class PaymentOrchestrator {
                 return configured;
             }
         } catch (RuntimeException ignored) {
-            // Fall back to the Agent entity rate or default 40% if config is absent in a unit test.
+            // Fall back to the Agent entity rate or default 40% if config is absent in a
+            // unit test.
         }
         if (agentUser instanceof Agent agent && agent.getCommissionRate() != null) {
             return agent.getCommissionRate();
@@ -590,7 +596,10 @@ public class PaymentOrchestrator {
                 managed.getTotalAmount(),
                 Money.EGP,
                 managed.getStatus(),
-                managed.getCreatedAt());
+                managed.getCreatedAt(),
+                managed.getStatus() == PaymentStatus.UNKNOWN
+                        ? "Payment is being processed"
+                        : null);
     }
 
     private void updateIdempotencyResult(String providedKey, PaymentResponse response) {
@@ -694,7 +703,10 @@ public class PaymentOrchestrator {
         }
     }
 
-    /** Per-service min/max from the biller catalog. Global limits are in the fraud chain. */
+    /**
+     * Per-service min/max from the biller catalog. Global limits are in the fraud
+     * chain.
+     */
     private void validateServiceRange(BillerService service, Money amount) {
         Money min = service.minMoney();
         Money max = service.maxMoney();
@@ -725,7 +737,9 @@ public class PaymentOrchestrator {
         return payment;
     }
 
-    /** Saves a fraud-rejected payment as INITIATED -> REJECTED. No money is held. */
+    /**
+     * Saves a fraud-rejected payment as INITIATED -> REJECTED. No money is held.
+     */
     private void persistRejected(Payment payment, String reason) {
         txTemplate.executeWithoutResult(status -> {
             Payment saved = payments.saveAndFlush(payment);
@@ -826,5 +840,6 @@ public class PaymentOrchestrator {
         return adapterFactory.getAdapter(biller);
     }
 
-    private record HeldPaymentContext(UUID paymentId, UUID holdId, String referenceCode) {}
+    private record HeldPaymentContext(UUID paymentId, UUID holdId, String referenceCode) {
+    }
 }

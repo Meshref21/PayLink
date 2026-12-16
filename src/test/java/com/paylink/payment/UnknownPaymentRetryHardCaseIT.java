@@ -48,13 +48,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-/** Integration tests for hard case #2: timed-out payments remain Unknown until re-query settles them. */
+/**
+ * Integration tests for hard case #2: timed-out payments remain Unknown until
+ * re-query settles them.
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class UnknownPaymentRetryHardCaseIT {
 
-    private static final UUID ELECTRO_SERVICE =
-            UUID.fromString("20000000-0000-0000-0000-000000000001");
+    private static final UUID ELECTRO_SERVICE = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private static final BigDecimal AMOUNT = new BigDecimal("250.50");
     private static final BigDecimal FEE = new BigDecimal("2.50");
     private static final BigDecimal TOTAL = new BigDecimal("253.00");
@@ -63,12 +65,19 @@ class UnknownPaymentRetryHardCaseIT {
     @ServiceConnection
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
 
-    @Autowired private TestRestTemplate rest;
-    @Autowired private JdbcTemplate jdbc;
-    @Autowired private ObjectMapper objectMapper;
-    @Autowired private RetryScheduler retryScheduler;
+    @Autowired
+    private TestRestTemplate rest;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private ObjectMapper objectMapper;
+    @Autowired
+    private RetryScheduler retryScheduler;
 
-    /** Replaces the ELECTROCO adapter in the factory, so no real biller is contacted. */
+    /**
+     * Replaces the ELECTROCO adapter in the factory, so no real biller is
+     * contacted.
+     */
     @MockitoBean(name = "ELECTROCO")
     private BillerAdapter billerAdapter;
 
@@ -105,7 +114,8 @@ class UnknownPaymentRetryHardCaseIT {
         PaymentFlow flow = submitTimedOutPayment();
         JsonNode responseJson = objectMapper.readTree(flow.rawResponse());
         Map<String, Object> responseMap = objectMapper.readValue(
-                flow.rawResponse(), new TypeReference<>() {});
+                flow.rawResponse(), new TypeReference<>() {
+                });
         PaymentResponse response = objectMapper.treeToValue(responseJson, PaymentResponse.class);
         UUID paymentId = response.paymentId();
         UUID holdId = holdId(paymentId);
@@ -250,10 +260,10 @@ class UnknownPaymentRetryHardCaseIT {
                 "SELECT status FROM holds WHERE payment_id = ?", String.class, paymentId);
     }
 
-        private boolean retryScheduled(UUID paymentId) {
+    private boolean retryScheduled(UUID paymentId) {
         return jdbc.queryForObject(
-                                "SELECT next_retry_at IS NOT NULL FROM payments WHERE id = ?",
-                                Boolean.class,
+                "SELECT next_retry_at IS NOT NULL FROM payments WHERE id = ?",
+                Boolean.class,
                 paymentId);
     }
 
@@ -284,5 +294,6 @@ class UnknownPaymentRetryHardCaseIT {
     }
 
     private record PaymentFlow(
-            String token, HttpStatusCode status, String rawResponse, PaymentResponse payment) {}
+            String token, HttpStatusCode status, String rawResponse, PaymentResponse payment) {
+    }
 }
