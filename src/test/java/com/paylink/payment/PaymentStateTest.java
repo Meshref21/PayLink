@@ -73,7 +73,7 @@ class PaymentStateTest {
         appender.start();
         logger.addAppender(appender);
 
-        Payment payment = new Payment(PaymentStatus.COMPLETED);
+        Payment payment = new Payment(PaymentStatus.REFUNDED);
         payment.setId(UUID.randomUUID());
 
         try {
@@ -87,7 +87,7 @@ class PaymentStateTest {
                 .anySatisfy(event -> {
                     assertThat(event.getLevel().toString()).isEqualTo("WARN");
                     assertThat(event.getFormattedMessage()).contains(payment.getId().toString());
-                    assertThat(event.getFormattedMessage()).contains("COMPLETED");
+                    assertThat(event.getFormattedMessage()).contains("REFUNDED");
                     assertThat(event.getFormattedMessage()).contains("refund");
                 });
     }
@@ -112,8 +112,8 @@ class PaymentStateTest {
                     || action == Action.FAIL
                     || action == Action.MARK_UNKNOWN;
             case UNKNOWN -> action == Action.COMPLETE || action == Action.FAIL;
-            case FAILED -> action == Action.REFUND;
-            case COMPLETED, REJECTED, REFUNDED -> false;
+            case FAILED, COMPLETED -> action == Action.REFUND;
+            case REJECTED, REFUNDED -> false;
         };
     }
 
@@ -138,7 +138,8 @@ class PaymentStateTest {
         if (status == PaymentStatus.SENT_TO_BILLER && action == Action.MARK_UNKNOWN) {
             return PaymentStatus.UNKNOWN;
         }
-        if (status == PaymentStatus.FAILED && action == Action.REFUND) {
+        if ((status == PaymentStatus.FAILED || status == PaymentStatus.COMPLETED)
+                && action == Action.REFUND) {
             return PaymentStatus.REFUNDED;
         }
         throw new AssertionError("No expected status for " + status + " / " + action);
