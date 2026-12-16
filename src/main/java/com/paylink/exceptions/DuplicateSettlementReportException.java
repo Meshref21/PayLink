@@ -14,9 +14,4 @@ public class DuplicateSettlementReportException extends RuntimeException {
             + " on "
             + settlementDate);
   }
-
-  /** Creates an exception with an explicit message. */
-  public DuplicateSettlementReportException(String message) {
-    super(message);
-  }
 }

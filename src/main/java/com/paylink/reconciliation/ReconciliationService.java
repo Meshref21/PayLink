@@ -8,6 +8,7 @@ import com.paylink.exceptions.DuplicateSettlementReportException;
 import com.paylink.payment.Payment;
 import com.paylink.payment.PaymentRepository;
 import com.paylink.payment.PaymentStatus;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -93,7 +95,11 @@ public class ReconciliationService {
       saved = reports.save(report);
       reports.flush();
     } catch (DataIntegrityViolationException e) {
-      throw new DuplicateSettlementReportException(billerId, settlementDate);
+      if (isUniqueConstraintViolation(e)
+          || reports.existsByBillerIdAndSettlementDate(billerId, settlementDate)) {
+        throw new DuplicateSettlementReportException(billerId, settlementDate);
+      }
+      throw e;
     }
 
     String why =
@@ -120,6 +126,18 @@ public class ReconciliationService {
     discrepancies.addAll(findPaylinkSideDiscrepancies(paylinkByRef, fileByRef));
     discrepancies.addAll(findFileOnlyDiscrepancies(fileByRef, paylinkByRef));
     return discrepancies;
+  }
+
+  private static boolean isUniqueConstraintViolation(Throwable error) {
+    for (Throwable cur = error; cur != null; cur = cur.getCause()) {
+      if (cur instanceof ConstraintViolationException cve && "23505".equals(cve.getSQLState())) {
+        return true;
+      }
+      if (cur instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static String buildDetails(Discrepancy discrepancy) {
