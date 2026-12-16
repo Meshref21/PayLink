@@ -103,6 +103,14 @@ public class ReconciliationService {
     return saved;
   }
 
+  /** Loads a settlement report with its biller and discrepancies by id. */
+  @Transactional(readOnly = true)
+  public SettlementReport getReport(UUID id) {
+    return reports
+        .findWithDiscrepanciesById(id)
+        .orElseThrow(() -> new CatalogNotFoundException("Settlement report not found: " + id));
+  }
+
   /** Compares PayLink payments in a settlement window with rows from the biller's CSV file. */
   public List<Discrepancy> compare(List<Payment> paylinkPayments, List<SettlementRecord> file) {
     Map<String, SettlementRecord> fileByRef = indexFile(file);

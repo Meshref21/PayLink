@@ -40,6 +40,7 @@ public class ApiExceptionHandler {
     AccountAlreadyExistsException.class,
     AgentCodeAlreadyExistsException.class,
     DuplicateBillerCodeException.class,
+    DuplicateSettlementReportException.class,
     IllegalPaymentTransitionException.class,
     IdempotencyConflictException.class
   })
