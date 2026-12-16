@@ -3,6 +3,7 @@ package com.paylink.reconciliation;
 import com.paylink.reconciliation.dto.SettlementReportResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -56,9 +57,16 @@ public class ReconciliationController {
     if (file == null || file.isEmpty()) {
       throw new IllegalArgumentException("Settlement CSV file must not be empty");
     }
-    SettlementCsvParser.ParseResult parsed = csvParser.parse(file.getInputStream());
-    if (parsed.records().isEmpty() && !parsed.errors().isEmpty()) {
-      throw new IllegalArgumentException(String.join("; ", parsed.errors()));
+    SettlementCsvParser.ParseResult parsed;
+    try (InputStream in = file.getInputStream()) {
+      parsed = csvParser.parse(in);
+    }
+    if (!parsed.headerValid()) {
+      String message =
+          parsed.errors().isEmpty()
+              ? "Invalid settlement CSV header"
+              : String.join("; ", parsed.errors());
+      throw new IllegalArgumentException(message);
     }
     SettlementReport report =
         reconciliationService.reconcile(
