@@ -223,6 +223,78 @@ class SettlementCsvParserTest {
         .containsExactly(new SettlementRecord("PAY-1", new BigDecimal("100.00"), "PAID"));
   }
 
+  @Test
+  void longReferenceIsRejected() throws IOException {
+    String longRef = "R".repeat(65);
+    String csv = "reference_code,amount,status\n" + longRef + ",100.00,PAID\n";
+
+    SettlementCsvParser.ParseResult result = parser.parse(utf8(csv));
+
+    assertThat(result.records()).isEmpty();
+    assertThat(result.errors()).hasSize(1);
+    assertThat(result.errors().get(0)).contains("Line 2");
+  }
+
+  @Test
+  void scientificNotationAmountIsRejected() throws IOException {
+    String csv = "reference_code,amount,status\nPAY-1,1e100000,PAID\n";
+
+    SettlementCsvParser.ParseResult result = parser.parse(utf8(csv));
+
+    assertThat(result.records()).isEmpty();
+    assertThat(result.errors()).hasSize(1);
+    assertThat(result.errors().get(0)).contains("Line 2");
+  }
+
+  @Test
+  void amountWithMoreThanTwoDecimalsIsRejected() throws IOException {
+    String csv = "reference_code,amount,status\nPAY-1,10.123,PAID\n";
+
+    SettlementCsvParser.ParseResult result = parser.parse(utf8(csv));
+
+    assertThat(result.records()).isEmpty();
+    assertThat(result.errors()).hasSize(1);
+    assertThat(result.errors().get(0)).contains("Line 2");
+  }
+
+  @Test
+  void amountWithMoreThanTwelveDigitsPrecisionIsRejected() throws IOException {
+    String csv = "reference_code,amount,status\nPAY-1,12345678901.23,PAID\n";
+
+    SettlementCsvParser.ParseResult result = parser.parse(utf8(csv));
+
+    assertThat(result.records()).isEmpty();
+    assertThat(result.errors()).hasSize(1);
+    assertThat(result.errors().get(0)).contains("Line 2");
+  }
+
+  @Test
+  void moreThanFiftyThousandDataRowsStopsWithTooManyRowsError() throws IOException {
+    StringBuilder sb = new StringBuilder("reference_code,amount,status\n");
+    for (int i = 1; i <= 50_001; i++) {
+      sb.append("PAY-").append(i).append(",10.00,PAID\n");
+    }
+
+    SettlementCsvParser.ParseResult result = parser.parse(utf8(sb.toString()));
+
+    assertThat(result.records()).hasSize(50_000);
+    assertThat(result.errors()).hasSize(1);
+    assertThat(result.errors().get(0)).containsIgnoringCase("too many rows");
+  }
+
+  @Test
+  void headerValidReflectsHeaderAndEmptyFile() throws IOException {
+    SettlementCsvParser.ParseResult valid =
+        parser.parse(utf8("reference_code,amount,status\nPAY-1,10.00,PAID\n"));
+    SettlementCsvParser.ParseResult wrongHeader =
+        parser.parse(utf8("ref,amt,st\nPAY-1,10.00,PAID\n"));
+    SettlementCsvParser.ParseResult empty = parser.parse(utf8(""));
+
+    assertThat(valid.headerValid()).isTrue();
+    assertThat(wrongHeader.headerValid()).isFalse();
+    assertThat(empty.headerValid()).isFalse();
+  }
+
   private static ByteArrayInputStream utf8(String text) {
     return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
   }
