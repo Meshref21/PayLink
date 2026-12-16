@@ -33,6 +33,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @WebMvcTest(ReconciliationController.class)
 @Import(SecurityConfig.class)
@@ -269,6 +270,68 @@ class ReconciliationControllerTest {
                 .param("settlementDate", "15-06-2026")
                 .with(adminJwt()))
         .andExpect(status().isBadRequest());
+
+    verifyNoInteractions(reconciliationService);
+  }
+
+  @Test
+  void validHeaderWithAllBadRowsReturns201() throws Exception {
+    Biller biller = new Biller("ElectroCo", "ELECTROCO");
+    UUID reportId = UUID.randomUUID();
+    SettlementReport report = buildReport(reportId, biller, 1, 0, 1);
+    List<String> parseErrors = List.of("Line 2: invalid amount");
+
+    when(csvParser.parse(any(InputStream.class)))
+        .thenReturn(new SettlementCsvParser.ParseResult(List.of(), parseErrors, true));
+    when(reconciliationService.reconcile(
+            eq(biller.getId()), eq(DATE), eq(List.of()), eq("admin:" + ADMIN_ID)))
+        .thenReturn(report);
+
+    mvc.perform(
+            multipart("/api/admin/reconciliation")
+                .file(csvFile("reference_code,amount,status\nPAY-1,bad,PAID\n"))
+                .param("billerId", biller.getId().toString())
+                .param("settlementDate", DATE.toString())
+                .with(adminJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.paylinkCount").value(1))
+        .andExpect(jsonPath("$.settlementCount").value(0))
+        .andExpect(jsonPath("$.discrepancyCount").value(1))
+        .andExpect(jsonPath("$.parseErrors[0]").value("Line 2: invalid amount"));
+  }
+
+  @Test
+  void badHeaderReturns400() throws Exception {
+    when(csvParser.parse(any(InputStream.class)))
+        .thenReturn(
+            new SettlementCsvParser.ParseResult(
+                List.of(), List.of("Line 1: invalid header"), false));
+
+    mvc.perform(
+            multipart("/api/admin/reconciliation")
+                .file(csvFile("wrong,header,cols\n"))
+                .param("billerId", UUID.randomUUID().toString())
+                .param("settlementDate", DATE.toString())
+                .with(adminJwt()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Line 1: invalid header"));
+
+    verifyNoInteractions(reconciliationService);
+  }
+
+  @Test
+  void oversizedUploadReturns413() throws Exception {
+    when(csvParser.parse(any(InputStream.class)))
+        .thenThrow(new MaxUploadSizeExceededException(2_097_152L));
+
+    mvc.perform(
+            multipart("/api/admin/reconciliation")
+                .file(csvFile("reference_code,amount,status\n"))
+                .param("billerId", UUID.randomUUID().toString())
+                .param("settlementDate", DATE.toString())
+                .with(adminJwt()))
+        .andExpect(status().isPayloadTooLarge())
+        .andExpect(jsonPath("$.error").exists());
 
     verifyNoInteractions(reconciliationService);
   }

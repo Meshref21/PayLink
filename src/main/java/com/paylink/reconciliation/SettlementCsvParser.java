@@ -18,7 +18,14 @@ public class SettlementCsvParser {
   private static final String UTF8_BOM = "\uFEFF";
 
   /** Result of parsing a settlement CSV stream, collecting valid rows and per-line errors. */
-  public record ParseResult(List<SettlementRecord> records, List<String> errors) {}
+  public record ParseResult(
+      List<SettlementRecord> records, List<String> errors, boolean headerValid) {
+
+    /** Convenience constructor defaulting {@code headerValid} to {@code true}. */
+    public ParseResult(List<SettlementRecord> records, List<String> errors) {
+      this(records, errors, true);
+    }
+  }
 
   /** Parses a UTF-8 CSV stream with header {@code reference_code,amount,status}. */
   public ParseResult parse(InputStream in) throws IOException {

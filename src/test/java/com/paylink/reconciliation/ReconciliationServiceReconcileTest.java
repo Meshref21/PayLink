@@ -20,6 +20,7 @@ import com.paylink.payment.Payment;
 import com.paylink.payment.PaymentRepository;
 import com.paylink.payment.PaymentStatus;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -27,6 +28,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -187,11 +189,33 @@ class ReconciliationServiceReconcileTest {
     when(reports.existsByBillerIdAndSettlementDate(billerId, SETTLEMENT_DATE)).thenReturn(false);
     when(payments.findForReconciliation(eq(billerId), any(), any(), anyCollection()))
         .thenReturn(List.of());
+    ConstraintViolationException uniqueViolation =
+        new ConstraintViolationException(
+            "duplicate key",
+            new SQLException("duplicate key value violates unique constraint", "23505"),
+            "settlement_reports_biller_id_settlement_date_key");
     when(reports.save(any(SettlementReport.class)))
-        .thenThrow(new DataIntegrityViolationException("duplicate key"));
+        .thenThrow(new DataIntegrityViolationException("duplicate key", uniqueViolation));
 
     assertThatThrownBy(() -> service.reconcile(billerId, SETTLEMENT_DATE, List.of(), ACTOR))
         .isInstanceOf(DuplicateSettlementReportException.class);
+
+    verifyNoInteractions(auditRecorder);
+  }
+
+  @Test
+  void nonUniqueDataIntegrityViolationIsRethrown() {
+    when(billers.findById(billerId)).thenReturn(Optional.of(biller));
+    when(reports.existsByBillerIdAndSettlementDate(billerId, SETTLEMENT_DATE)).thenReturn(false);
+    when(payments.findForReconciliation(eq(billerId), any(), any(), anyCollection()))
+        .thenReturn(List.of());
+    when(reports.save(any(SettlementReport.class)))
+        .thenThrow(
+            new DataIntegrityViolationException(
+                "value too long", new SQLException("value too long for type", "22001")));
+
+    assertThatThrownBy(() -> service.reconcile(billerId, SETTLEMENT_DATE, List.of(), ACTOR))
+        .isInstanceOf(DataIntegrityViolationException.class);
 
     verifyNoInteractions(auditRecorder);
   }
