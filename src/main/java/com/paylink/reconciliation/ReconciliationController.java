@@ -4,6 +4,7 @@ import com.paylink.reconciliation.dto.SettlementReportResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -52,7 +53,17 @@ public class ReconciliationController {
       @AuthenticationPrincipal Jwt principal,
       Authentication authentication)
       throws IOException {
-    throw new UnsupportedOperationException("Not implemented yet");
+    if (file == null || file.isEmpty()) {
+      throw new IllegalArgumentException("Settlement CSV file must not be empty");
+    }
+    SettlementCsvParser.ParseResult parsed = csvParser.parse(file.getInputStream());
+    if (parsed.records().isEmpty() && !parsed.errors().isEmpty()) {
+      throw new IllegalArgumentException(String.join("; ", parsed.errors()));
+    }
+    SettlementReport report =
+        reconciliationService.reconcile(
+            billerId, settlementDate, parsed.records(), actorOf(principal, authentication));
+    return SettlementReportResponse.from(report, parsed.errors());
   }
 
   /** Fetches a reconciliation report and its discrepancies by id. */
@@ -60,6 +71,22 @@ public class ReconciliationController {
   @PreAuthorize("hasAnyRole('ADMIN', 'SUPPORT')")
   @Operation(summary = "Get a reconciliation report by id")
   public SettlementReportResponse getById(@PathVariable UUID id) {
-    throw new UnsupportedOperationException("Not implemented yet");
+    return SettlementReportResponse.from(reconciliationService.getReport(id), List.of());
+  }
+
+  private static String actorOf(Jwt principal, Authentication authentication) {
+    String subject = principal.getSubject();
+    boolean isSupport =
+        authentication != null
+            && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_SUPPORT".equals(a.getAuthority()));
+    boolean isAdmin =
+        authentication != null
+            && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    if (isSupport && !isAdmin) {
+      return "support:" + subject;
+    }
+    return "admin:" + subject;
   }
 }
