@@ -21,6 +21,14 @@ public class ElectroCoExceptionHandler {
                         "message", exception.message()));
     }
 
+    @ExceptionHandler(InvalidSignatureException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidSignature(InvalidSignatureException exception) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of(
+                        "error", "INVALID_SIGNATURE",
+                        "message", exception.getMessage()));
+    }
+
     public static class MeterNotFoundException extends RuntimeException {
         public MeterNotFoundException(String meterNumber) {
             super("Unknown meter: " + meterNumber);
@@ -43,6 +51,12 @@ public class ElectroCoExceptionHandler {
 
         public String message() {
             return message;
+        }
+    }
+
+    public static class InvalidSignatureException extends RuntimeException {
+        public InvalidSignatureException(String message) {
+            super(message);
         }
     }
 }
