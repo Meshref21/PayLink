@@ -48,7 +48,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"paylink.retry.poll-ms=200"})
+        properties = {"paylink.retry.poll-ms=200", "paylink.scheduling.enabled=true"})
 @Testcontainers
 class UnknownPaymentRetryHardCaseIT {
 
