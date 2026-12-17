@@ -28,6 +28,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       TOPUPNET_BASE_URL: http://mock-billers:8081
       TOPUPNET_CALLBACK_URL: http://app:8080/api/callbacks/topupnet
+      ELECTROCO_API_VERSION: ${ELECTROCO_API_VERSION:-v1}
+      ELECTROCO_HMAC_SECRET: ${ELECTROCO_HMAC_SECRET:-dev-electroco-hmac-secret}
     depends_on:
       db:
         condition: service_healthy   # wait until the DB is ready
@@ -42,6 +44,7 @@ services:
       MOCKBILLERS_FAULTS_DEFAULT_MODE: HEALTHY
       TOPUPNET_CALLBACK_DELAY_MS: 500
       TOPUPNET_TIMEOUT_DELAY_MS: 12000
+      ELECTROCO_HMAC_SECRET: ${ELECTROCO_HMAC_SECRET:-dev-electroco-hmac-secret}
 
 volumes:
   pgdata:

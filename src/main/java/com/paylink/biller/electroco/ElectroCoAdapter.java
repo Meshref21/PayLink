@@ -10,12 +10,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.shared.money.Money;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 @Component("ELECTROCO")
+@ConditionalOnProperty(
+        name = "paylink.billers.electroco.api-version",
+        havingValue = "v1",
+        matchIfMissing = true)
 public class ElectroCoAdapter implements BillerAdapter {
     private final RestClient restClient;
 
