@@ -27,6 +27,7 @@ public class ApiExceptionHandler {
     CatalogNotFoundException.class,
     PaymentNotFoundException.class,
     RefundRequestNotFoundException.class
+    SupportAccountNotFoundException.class
   })
   public ResponseEntity<Map<String, String>> notFound(RuntimeException e) {
     return status(HttpStatus.NOT_FOUND, e.getMessage());
@@ -34,6 +35,8 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(AccessDeniedException.class)
   public ResponseEntity<Map<String, String>> forbidden(AccessDeniedException e) {
+  @ExceptionHandler(SupportActionNotPermittedException.class)
+  public ResponseEntity<Map<String, String>> forbidden(SupportActionNotPermittedException e) {
     return status(HttpStatus.FORBIDDEN, e.getMessage());
   }
 
