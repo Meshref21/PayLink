@@ -9,6 +9,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Sends queued notifications at least once: a process failure after an external send but
+ * before the database marks it delivered can cause that same notification to be sent again.
+ */
 @Service
 public class NotificationDeliveryService {
 
