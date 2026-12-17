@@ -221,6 +221,9 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <argLine>@{argLine}</argLine>
+          <systemPropertyVariables>
+            <paylink.scheduling.enabled>false</paylink.scheduling.enabled>
+          </systemPropertyVariables>
           <includes>
             <include>**/*Test.java</include>
             <include>**/*Tests.java</include>

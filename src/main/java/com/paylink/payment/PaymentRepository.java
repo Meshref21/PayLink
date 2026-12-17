@@ -71,4 +71,17 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
           + " order by p.nextRetryAt")
   List<Payment> findDueForRetry(
       @Param("status") PaymentStatus status, @Param("now") Instant now);
+
+  /** Payments for a biller created in {@code [from, to)} excluding non-submitted statuses. */
+  @Query(
+      "select p from Payment p"
+          + " where p.biller.id = :billerId"
+          + " and p.createdAt >= :from"
+          + " and p.createdAt < :to"
+          + " and p.status not in :excludedStatuses")
+  List<Payment> findForReconciliation(
+      @Param("billerId") UUID billerId,
+      @Param("from") Instant from,
+      @Param("to") Instant to,
+      @Param("excludedStatuses") Collection<PaymentStatus> excludedStatuses);
 }

@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** Maps domain exceptions to HTTP status codes with a clear JSON error body. */
 @RestControllerAdvice
@@ -40,6 +41,7 @@ public class ApiExceptionHandler {
     AccountAlreadyExistsException.class,
     AgentCodeAlreadyExistsException.class,
     DuplicateBillerCodeException.class,
+    DuplicateSettlementReportException.class,
     IllegalPaymentTransitionException.class,
     IdempotencyConflictException.class
   })
@@ -75,6 +77,11 @@ public class ApiExceptionHandler {
   @ExceptionHandler(InsufficientFundsException.class)
   public ResponseEntity<Map<String, String>> unprocessable(InsufficientFundsException e) {
     return status(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
+  }
+
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  public ResponseEntity<Map<String, String>> payloadTooLarge(MaxUploadSizeExceededException e) {
+    return status(HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded file exceeds maximum allowed size");
   }
 
   private ResponseEntity<Map<String, String>> status(HttpStatus code, String message) {
