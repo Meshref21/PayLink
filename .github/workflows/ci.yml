@@ -12,7 +12,7 @@ jobs:
     # Temporary PostgreSQL so the context-loads test can connect
     services:
       postgres:
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_DB: paylink
           POSTGRES_USER: ci_user
@@ -30,6 +30,8 @@ jobs:
       DB_USER: ci_user
       DB_PASSWORD: ci_password
       JWT_SECRET: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: public.ecr.aws/docker/library/
+      TESTCONTAINERS_RYUK_DISABLED: true
 
     steps:
       - name: Checkout code
