@@ -81,6 +81,8 @@ public class PaymentOrchestrator {
     private final ApplicationEventPublisher eventPublisher;
     private final RetryScheduler retryScheduler;
     private final AgentCommissionPolicy commissionPolicy;
+    private final FailedPaymentRefund refundPolicy;
+    private final PaymentOutcomeRecorder outcomes;
 
     /** Low-level routing constructor retained for direct adapter-routing tests. */
     public PaymentOrchestrator(
@@ -154,6 +156,10 @@ public class PaymentOrchestrator {
         this.retryScheduler = retryScheduler;
         this.commissionPolicy =
                 new AgentCommissionPolicy(configService, walletService, auditRecorder);
+        this.refundPolicy =
+                new FailedPaymentRefund(walletService, transitions, auditRecorder);
+        this.outcomes =
+                new PaymentOutcomeRecorder(idempotencyRecords, objectMapper, eventPublisher);
     }
 
     public BillerResponse inquire(BillerRequest request) {
@@ -360,18 +366,16 @@ public class PaymentOrchestrator {
                         retryScheduler.schedulePayment(managed.getId());
                     }
                 }
-                PaymentResponse response = toPaymentResponse(managed);
-                updateIdempotencyResult(providedKey, response);
-                return response;
+                outcomes.updateIdempotency(managed);
+                return PaymentResponses.of(managed);
             });
         }
 
         if (isAccepted(billerResponse)) {
             return txTemplate.execute(status -> {
                 Payment managed = lockPaymentById(held.paymentId());
-                PaymentResponse response = toPaymentResponse(managed);
-                updateIdempotencyResult(providedKey, response);
-                return response;
+                outcomes.updateIdempotency(managed);
+                return PaymentResponses.of(managed);
             });
         }
 
@@ -382,26 +386,17 @@ public class PaymentOrchestrator {
             return txTemplate.execute(status -> {
                 Payment managed = lockPaymentById(held.paymentId());
                 if (managed.getStatus() == PaymentStatus.SENT_TO_BILLER) {
-                    managed.fail();
-                    recordTransition(
+                    managed = refundPolicy.refund(
                             managed,
                             PaymentStatus.SENT_TO_BILLER,
-                            PaymentStatus.FAILED,
+                            held.holdId(),
+                            "user:" + userId,
                             reason);
                     managed = payments.saveAndFlush(managed);
-                    walletService.releaseHold(held.holdId());
-                    auditRecorder.record(
-                            "user:" + userId,
-                            "PAYMENT_FAILED",
-                            "Payment to " + biller.getCode() + " failed: " + reason,
-                            "PAYMENT",
-                            managed.getReferenceCode());
-                    publishOutcome(managed, reason);
+                    outcomes.publishOutcome(managed, PaymentStatus.FAILED, reason);
                 }
-
-                PaymentResponse response = toPaymentResponse(managed);
-                updateIdempotencyResult(providedKey, response);
-                return response;
+                outcomes.updateIdempotency(managed);
+                return PaymentResponses.of(managed);
             });
         }
 
@@ -415,9 +410,8 @@ public class PaymentOrchestrator {
                         "Biller confirmed: " + billerResponse.billerTransactionId());
             }
 
-            PaymentResponse response = toPaymentResponse(managed);
-            updateIdempotencyResult(providedKey, response);
-            return response;
+            outcomes.updateIdempotency(managed);
+            return PaymentResponses.of(managed);
         });
     }
 
@@ -470,7 +464,7 @@ public class PaymentOrchestrator {
                                 ? "TopUpNet callback confirmed: " + callback.transactionId()
                                 : "TopUpNet callback confirmed";
                 managed = finalizeCompletedPayment(managed, holdId, "BILLER:TOPUP_NET", reason);
-                updateIdempotencyResultByPaymentId(managed.getId(), toPaymentResponse(managed));
+                outcomes.updateIdempotency(managed);
                 return new TopUpNetCallbackResponse(
                         "PROCESSED", referenceId, PaymentStatus.COMPLETED);
             }
@@ -493,25 +487,11 @@ public class PaymentOrchestrator {
             String reason = (callback.message() != null && !callback.message().isBlank())
                     ? callback.message()
                     : "TopUpNet payment failed";
-            managed.fail();
-            recordTransition(managed, current, PaymentStatus.FAILED, reason);
-            walletService.releaseHold(holdId);
-            publishOutcome(managed, reason);
-            managed.refund();
-            recordTransition(
-                    managed,
-                    PaymentStatus.FAILED,
-                    PaymentStatus.REFUNDED,
-                    "Hold released and funds refunded to wallet");
+            managed = refundPolicy.refund(
+                    managed, current, holdId, "BILLER:TOPUP_NET", reason);
             managed = payments.saveAndFlush(managed);
-            auditRecorder.record(
-                    "BILLER:TOPUP_NET",
-                    "PAYMENT_REFUNDED",
-                    "TopUpNet payment " + managed.getReferenceCode()
-                            + " failed and refunded: " + reason,
-                    "PAYMENT",
-                    managed.getReferenceCode());
-            updateIdempotencyResultByPaymentId(managed.getId(), toPaymentResponse(managed));
+            outcomes.publishOutcome(managed, PaymentStatus.FAILED, reason);
+            outcomes.updateIdempotency(managed);
             return new TopUpNetCallbackResponse(
                     "PROCESSED", referenceId, PaymentStatus.REFUNDED);
         });
@@ -541,7 +521,7 @@ public class PaymentOrchestrator {
                 "Paid " + billerCode + " " + managed.getAmountMoney() + " + fee " + fee,
                 "PAYMENT",
                 managed.getReferenceCode());
-        publishOutcome(managed, reason);
+        outcomes.publishOutcome(managed, PaymentStatus.COMPLETED, reason);
         return managed;
     }
 
@@ -556,60 +536,6 @@ public class PaymentOrchestrator {
                 .or(() -> payments.findByReferenceCode(referenceCode))
                 .orElseThrow(() -> new PaymentNotFoundException(
                         "Payment not found for reference: " + referenceCode));
-    }
-
-    private static PaymentResponse toPaymentResponse(Payment managed) {
-        return new PaymentResponse(
-                managed.getId(),
-                managed.getReferenceCode(),
-                managed.getBiller().getCode(),
-                managed.getService().getType(),
-                managed.getAmount(),
-                managed.getFeeAmount(),
-                managed.getTotalAmount(),
-                Money.EGP,
-                managed.getStatus(),
-                managed.getCreatedAt(),
-                managed.getStatus() == PaymentStatus.UNKNOWN
-                        ? "Payment is being processed"
-                        : null);
-    }
-
-    private void updateIdempotencyResult(String providedKey, PaymentResponse response) {
-        if (providedKey != null) {
-            idempotencyRecords.findById(providedKey).ifPresent(record -> {
-                record.setOriginalResult(
-                        serializeJson(response, "Failed to serialize payment response"));
-                idempotencyRecords.save(record);
-            });
-        }
-    }
-
-    private void updateIdempotencyResultByPaymentId(UUID paymentId, PaymentResponse response) {
-        idempotencyRecords.findByPaymentId(paymentId).ifPresent(record -> {
-            record.setOriginalResult(
-                    serializeJson(response, "Failed to serialize payment response"));
-            idempotencyRecords.save(record);
-        });
-    }
-
-    private void publishOutcome(Payment payment, String reason) {
-        if (eventPublisher != null) {
-            eventPublisher.publishEvent(paymentOutcome(payment, reason));
-        }
-    }
-
-    private static PaymentOutcomeEvent paymentOutcome(Payment payment, String reason) {
-        return new PaymentOutcomeEvent(
-                payment.getId(),
-                payment.getCustomer().getId(),
-                payment.getCustomer().getPhoneNumber(),
-                payment.getCustomer().getEmail(),
-                payment.getReferenceCode(),
-                payment.getBiller().getCode(),
-                payment.getTotalAmount(),
-                payment.getStatus(),
-                reason);
     }
 
     private PaymentResponse replayOrConflict(

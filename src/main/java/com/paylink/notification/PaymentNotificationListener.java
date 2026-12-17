@@ -41,6 +41,17 @@ public class PaymentNotificationListener {
 
   @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
   public void queueNotifications(PaymentOutcomeEvent event) {
+    // Notification setup must never roll back the business transaction (Wave 5 Task 3).
+    // A missing template or lookup failure is logged; the refund/hold movement still commits.
+    try {
+      queue(event);
+    } catch (RuntimeException exception) {
+      LOGGER.error(
+          "Could not queue notifications for payment {}", event.paymentId(), exception);
+    }
+  }
+
+  private void queue(PaymentOutcomeEvent event) {
     NotificationEventType eventType = eventType(event.status());
     for (NotificationChannel channel : PAYMENT_CHANNELS) {
       MessageTemplate template =
@@ -89,7 +100,9 @@ public class PaymentNotificationListener {
   private static NotificationEventType eventType(PaymentStatus status) {
     return switch (status) {
       case COMPLETED -> NotificationEventType.COMPLETED;
-      case FAILED -> NotificationEventType.FAILED;
+      // A refunded payment is announced to the customer as "failed": there is no
+      // separate REFUNDED message template (Wave 5 Task 3, Option A).
+      case FAILED, REFUNDED -> NotificationEventType.FAILED;
       default ->
           throw new IllegalArgumentException(
               "Notifications require a final payment status, got " + status);

@@ -243,6 +243,25 @@ public class WalletServiceImpl implements WalletService {
   }
 
   @Override
+  @Transactional
+  public LedgerEntry refundPayment(
+      UUID walletId, UUID paymentId, Money amount, String description) {
+    requirePositive(amount);
+    Wallet wallet = getWalletForUpdate(walletId);
+    requireWalletCurrency(wallet, amount);
+    return ledger.save(
+        newEntry(
+            wallet,
+            null,
+            paymentId,
+            LedgerEntryType.REFUND,
+            BalanceBucket.AVAILABLE,
+            EntryDirection.CREDIT,
+            amount,
+            description));
+  }
+
+  @Override
   @Transactional(readOnly = true)
   public UUID holdIdForPayment(UUID paymentId) {
     return holds

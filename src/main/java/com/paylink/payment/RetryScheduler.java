@@ -5,6 +5,7 @@ import com.paylink.audit.AuditRecorder;
 import com.paylink.wallet.HoldRepository;
 import com.paylink.wallet.WalletService;
 import com.paylink.biller.BillerAdapterFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,6 +13,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,6 +38,9 @@ public class RetryScheduler {
     private final ConfigService config;
     private final WalletService walletService;
     private final HoldRepository holdRepository;
+    private final IdempotencyRecordRepository idempotencyRecords;
+    private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final TransactionTemplate txTemplate;
 
@@ -48,7 +53,7 @@ public class RetryScheduler {
             Clock clock,
             TransactionTemplate txTemplate) {
         this(payments, transitions, adapterFactory, auditRecorder, config,
-                null, null, clock, txTemplate);
+                null, null, null, null, null, clock, txTemplate);
     }
 
     @Autowired
@@ -60,6 +65,9 @@ public class RetryScheduler {
             ConfigService config,
             WalletService walletService,
             HoldRepository holdRepository,
+            IdempotencyRecordRepository idempotencyRecords,
+            ObjectMapper objectMapper,
+            ApplicationEventPublisher eventPublisher,
             Clock clock,
             TransactionTemplate txTemplate) {
         this.payments = payments;
@@ -69,6 +77,9 @@ public class RetryScheduler {
         this.config = config;
         this.walletService = walletService;
         this.holdRepository = holdRepository;
+        this.idempotencyRecords = idempotencyRecords;
+        this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
         this.txTemplate = txTemplate;
     }
@@ -111,7 +122,8 @@ public class RetryScheduler {
         try {
             outcome = new RetryCommand(paymentId, attempt, payments, transitions,
                     adapterFactory, auditRecorder, walletService, holdRepository,
-                    config, txTemplate).execute();
+                    config, idempotencyRecords, objectMapper, eventPublisher,
+                    txTemplate).execute();
         } catch (RuntimeException e) {
             log.warn("Re-query {} of payment {} failed", attempt, paymentId, e);
             outcome = RetryCommand.Outcome.NO_ANSWER; // counts as an attempt, so it can't loop forever

@@ -288,6 +288,36 @@ class WalletServiceImplTest {
   }
 
   @Test
+  void refundPaymentCreditsAvailableBalanceWithRefundEntry() {
+    UUID walletId = UUID.randomUUID();
+    UUID paymentId = UUID.randomUUID();
+    when(wallets.findByIdForUpdate(walletId)).thenReturn(Optional.of(wallet(walletId)));
+    when(ledger.save(any(LedgerEntry.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    LedgerEntry saved =
+        walletService.refundPayment(walletId, paymentId, Money.egp("253.00"), "Refund");
+
+    assertThat(saved.getWallet().getId()).isEqualTo(walletId);
+    assertThat(saved.getPaymentId()).isEqualTo(paymentId);
+    assertThat(saved.getEntryType()).isEqualTo(LedgerEntryType.REFUND);
+    assertThat(saved.getBalanceBucket()).isEqualTo(BalanceBucket.AVAILABLE);
+    assertThat(saved.getDirection()).isEqualTo(EntryDirection.CREDIT);
+    assertThat(saved.getAmount()).isEqualByComparingTo("253.00");
+  }
+
+  @Test
+  void refundPaymentRejectsNonPositiveAmount() {
+    assertThatThrownBy(
+            () ->
+                walletService.refundPayment(
+                    UUID.randomUUID(), UUID.randomUUID(), Money.zeroEgp(), "Refund"))
+        .isInstanceOf(IllegalArgumentException.class);
+    verify(wallets, never()).findByIdForUpdate(any());
+    verify(ledger, never()).save(any(LedgerEntry.class));
+  }
+
+  @Test
   void recordFeeIncomeSkipsZeroPromotionFee() {
     LedgerEntry saved =
         walletService.recordFeeIncome(UUID.randomUUID(), Money.zeroEgp(), "Promo zero fee");

@@ -320,6 +320,18 @@ class TopUpNetCallbackHardCaseIT {
             payment.paymentId());
     assertThat(transitions)
         .containsExactly("INITIATED", "FUNDS_HELD", "SENT_TO_BILLER", "FAILED", "REFUNDED");
+    assertThat(jdbc.queryForObject(
+            "SELECT status FROM holds WHERE payment_id = ?",
+            String.class,
+            payment.paymentId())).isEqualTo("RELEASED");
+    assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM ledger_entries WHERE payment_id = ? AND entry_type = 'HOLD_RELEASED'",
+            Integer.class,
+            payment.paymentId())).isEqualTo(2);
+    assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'PAYMENT_REFUNDED' AND entity_id = ?",
+            Integer.class,
+            payment.referenceCode())).isEqualTo(1);
   }
 
   @Test

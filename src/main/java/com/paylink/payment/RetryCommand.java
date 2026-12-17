@@ -1,5 +1,6 @@
 package com.paylink.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.ConfigService;
 import com.paylink.audit.AuditRecorder;
 import com.paylink.biller.BillerAdapter;
@@ -9,12 +10,19 @@ import com.paylink.shared.money.Money;
 import com.paylink.wallet.HoldRepository;
 import com.paylink.wallet.WalletService;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * One re-query attempt for an Unknown payment (Command pattern). It only asks the biller for
  * the payment's STATUS; it never sends the payment again, so it cannot double charge.
  * Safe to run twice: the state is re-checked under a row lock before anything changes.
+ *
+ * <p>Both outcomes end like any other resolved payment (Wave 5 Tasks 2 and 3): a
+ * confirmation goes through the shared commission rule and publishes a COMPLETED outcome
+ * event, a refusal goes through the shared {@link FailedPaymentRefund} rule to terminal
+ * REFUNDED and publishes a FAILED notification. Both refresh the stored idempotency
+ * response so a client replaying the original key sees the final state.</p>
  */
 public class RetryCommand {
 
@@ -33,6 +41,8 @@ public class RetryCommand {
     private final ConfigService configService;
     private final TransactionTemplate txTemplate;
     private final AgentCommissionPolicy commissionPolicy;
+    private final FailedPaymentRefund refundPolicy;
+    private final PaymentOutcomeRecorder outcomes;
 
     public RetryCommand(
             UUID paymentId,
@@ -43,7 +53,7 @@ public class RetryCommand {
             AuditRecorder auditRecorder,
             TransactionTemplate txTemplate) {
         this(paymentId, attempt, payments, transitions, adapterFactory, auditRecorder,
-                null, null, null, txTemplate);
+                null, null, null, null, null, null, txTemplate);
     }
 
     public RetryCommand(
@@ -57,6 +67,24 @@ public class RetryCommand {
             HoldRepository holdRepository,
             ConfigService configService,
             TransactionTemplate txTemplate) {
+        this(paymentId, attempt, payments, transitions, adapterFactory, auditRecorder,
+                walletService, holdRepository, configService, null, null, null, txTemplate);
+    }
+
+    public RetryCommand(
+            UUID paymentId,
+            int attempt,
+            PaymentRepository payments,
+            PaymentStatusTransitionRepository transitions,
+            BillerAdapterFactory adapterFactory,
+            AuditRecorder auditRecorder,
+            WalletService walletService,
+            HoldRepository holdRepository,
+            ConfigService configService,
+            IdempotencyRecordRepository idempotencyRecords,
+            ObjectMapper objectMapper,
+            ApplicationEventPublisher eventPublisher,
+            TransactionTemplate txTemplate) {
         this.paymentId = paymentId;
         this.attempt = attempt;
         this.payments = payments;
@@ -69,6 +97,10 @@ public class RetryCommand {
         this.txTemplate = txTemplate;
         this.commissionPolicy =
                 new AgentCommissionPolicy(configService, walletService, auditRecorder);
+        this.refundPolicy =
+                new FailedPaymentRefund(walletService, transitions, auditRecorder);
+        this.outcomes =
+                new PaymentOutcomeRecorder(idempotencyRecords, objectMapper, eventPublisher);
     }
 
     public UUID paymentId() {
@@ -134,29 +166,38 @@ public class RetryCommand {
                     }
                 }
             }
+            auditRecorder.record(
+                    "SYSTEM",
+                    "PAYMENT_COMPLETED",
+                    "Completed on re-query " + attempt + ": " + reason,
+                    "PAYMENT",
+                    payment.getReferenceCode());
+            outcomes.updateIdempotency(payment);
+            outcomes.publishOutcome(payment, PaymentStatus.COMPLETED, reason);
         } else {
             reason = "Biller refused on re-query " + attempt + ": " + answer.message();
-            payment.fail();
-            transitions.save(new PaymentStatusTransition(
-                    payment, PaymentStatus.UNKNOWN, PaymentStatus.FAILED, reason));
-            payments.saveAndFlush(payment);
-
             if (walletService != null && holdRepository != null) {
                 UUID holdId = holdRepository.findByPaymentId(paymentId)
                         .orElseThrow(() -> new IllegalStateException(
                                 "Hold for retried payment " + paymentId + " not found"))
                         .getId();
-                walletService.releaseHold(holdId);
-
-                payment.refund();
-                transitions.save(new PaymentStatusTransition(
-                        payment, PaymentStatus.FAILED, PaymentStatus.REFUNDED,
-                        "Hold released after refused retry; funds refunded"));
+                payment = refundPolicy.refund(
+                        payment, PaymentStatus.UNKNOWN, holdId, "SYSTEM", reason);
                 payments.saveAndFlush(payment);
+            } else {
+                // Reduced test wiring without wallet dependencies: fail only, no refund.
+                payment.fail();
+                transitions.save(new PaymentStatusTransition(
+                        payment, PaymentStatus.UNKNOWN, PaymentStatus.FAILED, reason));
+                payments.saveAndFlush(payment);
+                auditRecorder.record(
+                        "SYSTEM", "PAYMENT_FAILED", reason,
+                        "PAYMENT", payment.getReferenceCode());
             }
+            outcomes.updateIdempotency(payment);
+            // A refunded payment is announced to the customer as failed (Task 3, Option A).
+            outcomes.publishOutcome(payment, PaymentStatus.FAILED, reason);
         }
-        auditRecorder.record("SYSTEM", "PAYMENT_RETRY_" + outcome, reason,
-                "PAYMENT", payment.getReferenceCode());
         return outcome;
     }
 
