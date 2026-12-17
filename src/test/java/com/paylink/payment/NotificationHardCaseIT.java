@@ -1,6 +1,7 @@
 package com.paylink.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -9,11 +10,14 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paylink.account.LoginRequest;
 import com.paylink.account.LoginResponse;
 import com.paylink.account.RegisterRequest;
 import com.paylink.notification.NotificationChannel;
+import com.paylink.notification.NotificationDeliveryService;
 import com.paylink.notification.NotificationGateway;
+import com.paylink.notification.PaymentNotificationListener;
 import com.paylink.payment.dto.CreatePaymentRequest;
 import com.paylink.payment.dto.PaymentResponse;
 import com.paylink.wallet.TopUpRequest;
@@ -45,6 +49,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -65,6 +71,13 @@ class NotificationHardCaseIT {
 
   @Autowired private TestRestTemplate rest;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private PaymentOutboxPublisher outboxPublisher;
+  @Autowired private NotificationDeliveryService notificationDeliveryService;
+  @Autowired private PaymentNotificationListener notificationListener;
+  @Autowired private ObjectMapper objectMapper;
+  @Autowired private PaymentRepository payments;
+  @Autowired private PaymentStatusChangeRecorder statusChanges;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoBean private NotificationGateway notificationGateway;
 
@@ -118,7 +131,10 @@ class NotificationHardCaseIT {
   }
 
   @Test
-  void hardCase5NotifiesOnBothOutcomesAndRetriesWithoutFailingPayment() {
+  void paymentCompletesWhenNotificationConsumerFailsAndRetriesAfterRecovery() throws Exception {
+    jdbc.update(
+        "UPDATE message_templates SET active = FALSE "
+            + "WHERE event_type = 'COMPLETED' AND channel = 'SMS'");
     doThrow(new IllegalStateException("SMS provider unavailable"))
         .when(notificationGateway)
         .send(eq(NotificationChannel.SMS), anyString(), isNull(), anyString());
@@ -129,8 +145,29 @@ class NotificationHardCaseIT {
 
     assertThat(completed.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(completed.getBody().state()).isEqualTo(PaymentStatus.COMPLETED);
-    List<Map<String, Object>> completedNotifications =
-        notificationsFor(completed.getBody().paymentId());
+    UUID paymentId = completed.getBody().paymentId();
+    outboxPublisher.publishPendingEvents();
+    Map<String, Object> pendingEvent = completedEvent(paymentId);
+    UUID eventId = (UUID) pendingEvent.get("id");
+    assertThat(pendingEvent.get("published_at")).isNull();
+    assertThat(((Number) pendingEvent.get("attempt_count")).intValue()).isPositive();
+    assertThat(receiptCount(eventId, "reconciliation")).isEqualTo(1);
+
+    jdbc.update(
+        "UPDATE message_templates SET active = TRUE "
+            + "WHERE event_type = 'COMPLETED' AND channel = 'SMS'");
+    outboxPublisher.publishPendingEvents();
+    assertThat(completedEvent(paymentId).get("published_at")).isNotNull();
+    assertThat(receiptCount(eventId, "reconciliation")).isEqualTo(1);
+    notificationDeliveryService.dispatchForPayment(paymentId);
+    String eventPayload =
+        jdbc.queryForObject(
+            "SELECT payload FROM payment_event_outbox WHERE id = ?", String.class, eventId);
+    notificationListener.consume(
+        objectMapper.readValue(eventPayload, PaymentStatusChangedEvent.class));
+    assertThat(notificationsFor(paymentId)).hasSize(2);
+
+    List<Map<String, Object>> completedNotifications = notificationsFor(paymentId);
     assertThat(completedNotifications).hasSize(2);
     assertThat(completedNotifications)
         .filteredOn(row -> row.get("channel").equals("SMS"))
@@ -162,6 +199,8 @@ class NotificationHardCaseIT {
     // Refused payments are refunded to terminal REFUNDED; the customer is still notified
     // with the "failed" message (Wave 5 Task 3, Option A).
     assertThat(failed.getBody().state()).isEqualTo(PaymentStatus.REFUNDED);
+    outboxPublisher.publishPendingEvents();
+    notificationDeliveryService.dispatchForPayment(failed.getBody().paymentId());
     List<Map<String, Object>> failedNotifications = notificationsFor(failed.getBody().paymentId());
     assertThat(failedNotifications).hasSize(2);
     assertThat(failedNotifications)
@@ -173,6 +212,46 @@ class NotificationHardCaseIT {
             row ->
                 assertThat(row.get("content").toString())
                     .contains(failed.getBody().referenceCode(), "declined"));
+
+    long outboxCount = jdbc.queryForObject("SELECT count(*) FROM payment_event_outbox", Long.class);
+    TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+    assertThatThrownBy(
+            () ->
+                transaction.executeWithoutResult(
+                    status -> {
+                      var managed = payments.findByIdForUpdate(paymentId).orElseThrow();
+                      managed.refund();
+                      payments.saveAndFlush(managed);
+                      statusChanges.record(
+                          managed,
+                          PaymentStatus.COMPLETED,
+                          PaymentStatus.REFUNDED,
+                          "rollback test");
+                      throw new IllegalStateException("force rollback");
+                    }))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("force rollback");
+    assertThat(payments.findById(paymentId).orElseThrow().getStatus())
+        .isEqualTo(PaymentStatus.COMPLETED);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_event_outbox", Long.class))
+        .isEqualTo(outboxCount);
+  }
+
+  private Map<String, Object> completedEvent(UUID paymentId) {
+    return jdbc.queryForMap(
+        "SELECT id, published_at, attempt_count FROM payment_event_outbox "
+            + "WHERE payload::jsonb ->> 'paymentId' = ? "
+            + "AND payload::jsonb ->> 'status' = 'COMPLETED' "
+            + "ORDER BY created_at DESC LIMIT 1",
+        paymentId.toString());
+  }
+
+  private int receiptCount(UUID eventId, String consumer) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM payment_event_receipts WHERE event_id = ? AND consumer_name = ?",
+        Integer.class,
+        eventId,
+        consumer);
   }
 
   private ResponseEntity<PaymentResponse> pay(String token, String idempotencyKey) {

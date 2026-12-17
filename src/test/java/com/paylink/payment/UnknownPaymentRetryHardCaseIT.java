@@ -67,6 +67,8 @@ class UnknownPaymentRetryHardCaseIT {
     private JdbcTemplate jdbc;
     @Autowired
     private RetryScheduler retryScheduler;
+    @Autowired
+    private PaymentOutboxPublisher outboxPublisher;
 
     /**
      * Replaces the ELECTROCO adapter in the factory, so no real biller is
@@ -107,6 +109,7 @@ class UnknownPaymentRetryHardCaseIT {
     void paymentTimeoutKeepsHoldAndSchedulesFirstRequery() {
         PaymentFlow flow = submitTimedOutPayment();
         PaymentResponse response = flow.payment();
+        outboxPublisher.publishPendingEvents();
         UUID paymentId = response.paymentId();
         UUID holdId = holdId(paymentId);
         BalanceResponse heldBalance = balance(flow.token()).getBody();

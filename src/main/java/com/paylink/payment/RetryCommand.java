@@ -10,7 +10,6 @@ import com.paylink.shared.money.Money;
 import com.paylink.wallet.HoldRepository;
 import com.paylink.wallet.WalletService;
 import java.util.UUID;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -18,11 +17,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * the payment's STATUS; it never sends the payment again, so it cannot double charge.
  * Safe to run twice: the state is re-checked under a row lock before anything changes.
  *
- * <p>Both outcomes end like any other resolved payment (Wave 5 Tasks 2 and 3): a
- * confirmation goes through the shared commission rule and publishes a COMPLETED outcome
- * event, a refusal goes through the shared {@link FailedPaymentRefund} rule to terminal
- * REFUNDED and publishes a FAILED notification. Both refresh the stored idempotency
- * response so a client replaying the original key sees the final state.</p>
+ * <p>Both outcomes record status events in the transactional outbox. A confirmation goes
+ * through the shared commission rule; a refusal goes through the shared
+ * {@link FailedPaymentRefund} rule to terminal REFUNDED. Both refresh the stored
+ * idempotency response so a client replaying the original key sees the final state.</p>
  */
 public class RetryCommand {
 
@@ -43,6 +41,7 @@ public class RetryCommand {
     private final AgentCommissionPolicy commissionPolicy;
     private final FailedPaymentRefund refundPolicy;
     private final PaymentOutcomeRecorder outcomes;
+    private final PaymentStatusChangeRecorder statusChanges;
 
     public RetryCommand(
             UUID paymentId,
@@ -53,7 +52,7 @@ public class RetryCommand {
             AuditRecorder auditRecorder,
             TransactionTemplate txTemplate) {
         this(paymentId, attempt, payments, transitions, adapterFactory, auditRecorder,
-                null, null, null, null, null, null, txTemplate);
+                null, null, null, null, null, (PaymentStatusChangeRecorder) null, txTemplate);
     }
 
     public RetryCommand(
@@ -68,7 +67,8 @@ public class RetryCommand {
             ConfigService configService,
             TransactionTemplate txTemplate) {
         this(paymentId, attempt, payments, transitions, adapterFactory, auditRecorder,
-                walletService, holdRepository, configService, null, null, null, txTemplate);
+                walletService, holdRepository, configService, null, null,
+                (PaymentStatusChangeRecorder) null, txTemplate);
     }
 
     public RetryCommand(
@@ -83,7 +83,7 @@ public class RetryCommand {
             ConfigService configService,
             IdempotencyRecordRepository idempotencyRecords,
             ObjectMapper objectMapper,
-            ApplicationEventPublisher eventPublisher,
+            PaymentStatusChangeRecorder statusChanges,
             TransactionTemplate txTemplate) {
         this.paymentId = paymentId;
         this.attempt = attempt;
@@ -98,9 +98,10 @@ public class RetryCommand {
         this.commissionPolicy =
                 new AgentCommissionPolicy(configService, walletService, auditRecorder);
         this.refundPolicy =
-                new FailedPaymentRefund(walletService, transitions, auditRecorder);
+                new FailedPaymentRefund(walletService, transitions, auditRecorder, statusChanges);
         this.outcomes =
-                new PaymentOutcomeRecorder(idempotencyRecords, objectMapper, eventPublisher);
+                new PaymentOutcomeRecorder(idempotencyRecords, objectMapper);
+        this.statusChanges = statusChanges;
     }
 
     public UUID paymentId() {
@@ -143,8 +144,7 @@ public class RetryCommand {
             reason = "Biller confirmed on re-query " + attempt + ": "
                     + answer.billerTransactionId();
             payment.complete();
-            transitions.save(new PaymentStatusTransition(
-                    payment, PaymentStatus.UNKNOWN, PaymentStatus.COMPLETED, reason));
+            recordTransition(payment, PaymentStatus.UNKNOWN, PaymentStatus.COMPLETED, reason);
             payments.saveAndFlush(payment);
 
             if (walletService != null && holdRepository != null) {
@@ -173,7 +173,6 @@ public class RetryCommand {
                     "PAYMENT",
                     payment.getReferenceCode());
             outcomes.updateIdempotency(payment);
-            outcomes.publishOutcome(payment, PaymentStatus.COMPLETED, reason);
         } else {
             reason = "Biller refused on re-query " + attempt + ": " + answer.message();
             if (walletService != null && holdRepository != null) {
@@ -187,18 +186,24 @@ public class RetryCommand {
             } else {
                 // Reduced test wiring without wallet dependencies: fail only, no refund.
                 payment.fail();
-                transitions.save(new PaymentStatusTransition(
-                        payment, PaymentStatus.UNKNOWN, PaymentStatus.FAILED, reason));
+                recordTransition(payment, PaymentStatus.UNKNOWN, PaymentStatus.FAILED, reason);
                 payments.saveAndFlush(payment);
                 auditRecorder.record(
                         "SYSTEM", "PAYMENT_FAILED", reason,
                         "PAYMENT", payment.getReferenceCode());
             }
             outcomes.updateIdempotency(payment);
-            // A refunded payment is announced to the customer as failed (Task 3, Option A).
-            outcomes.publishOutcome(payment, PaymentStatus.FAILED, reason);
         }
         return outcome;
+    }
+
+    private void recordTransition(
+            Payment payment, PaymentStatus from, PaymentStatus to, String reason) {
+        if (statusChanges != null) {
+            statusChanges.record(payment, from, to, reason);
+        } else {
+            transitions.save(new PaymentStatusTransition(payment, from, to, reason));
+        }
     }
 
     private static Outcome classify(BillerResponse answer) {

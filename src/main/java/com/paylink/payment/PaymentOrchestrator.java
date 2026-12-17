@@ -48,7 +48,6 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -78,8 +77,7 @@ public class PaymentOrchestrator {
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
-    private final ApplicationEventPublisher eventPublisher;
-    private final RetryScheduler retryScheduler;
+    private final PaymentStatusChangeRecorder statusChanges;
     private final AgentCommissionPolicy commissionPolicy;
     private final FailedPaymentRefund refundPolicy;
     private final PaymentOutcomeRecorder outcomes;
@@ -89,30 +87,8 @@ public class PaymentOrchestrator {
             BillerCatalogService billerCatalog,
             BillerAdapterFactory adapterFactory) {
         this(billerCatalog, adapterFactory, null, null, null, null, null,
-                null, null, null, null, null, null, null, Clock.systemUTC(), null, null);
-    }
-
-    /** Existing full constructor retained for direct unit tests. */
-    public PaymentOrchestrator(
-            BillerCatalogService billerCatalog,
-            BillerAdapterFactory adapterFactory,
-            UserRepository users,
-            WalletService walletService,
-            FeeService feeService,
-            ConfigService configService,
-            PaymentRepository payments,
-            PaymentStatusTransitionRepository transitions,
-            BillInquiryRepository inquiries,
-            IdempotencyRecordRepository idempotencyRecords,
-            AuditRecorder auditRecorder,
-            FraudRuleChain fraudRuleChain,
-            TransactionTemplate txTemplate,
-            ObjectMapper objectMapper,
-            Clock clock,
-            ApplicationEventPublisher eventPublisher) {
-        this(billerCatalog, adapterFactory, users, walletService, feeService, configService,
-                payments, transitions, inquiries, idempotencyRecords, auditRecorder,
-                fraudRuleChain, txTemplate, objectMapper, clock, eventPublisher, null);
+                null, null, null, null, null, null, null, Clock.systemUTC(),
+                (PaymentStatusChangeRecorder) null);
     }
 
     /** Full Spring constructor for end-to-end inquiry and payment orchestration. */
@@ -133,8 +109,7 @@ public class PaymentOrchestrator {
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
             Clock clock,
-            ApplicationEventPublisher eventPublisher,
-            RetryScheduler retryScheduler) {
+            PaymentStatusChangeRecorder statusChanges) {
         this.billerCatalog = Objects.requireNonNull(
                 billerCatalog, "billerCatalog must not be null");
         this.adapterFactory = Objects.requireNonNull(
@@ -152,14 +127,13 @@ public class PaymentOrchestrator {
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
-        this.eventPublisher = eventPublisher;
-        this.retryScheduler = retryScheduler;
+        this.statusChanges = statusChanges;
         this.commissionPolicy =
                 new AgentCommissionPolicy(configService, walletService, auditRecorder);
         this.refundPolicy =
-                new FailedPaymentRefund(walletService, transitions, auditRecorder);
+                new FailedPaymentRefund(walletService, transitions, auditRecorder, statusChanges);
         this.outcomes =
-                new PaymentOutcomeRecorder(idempotencyRecords, objectMapper, eventPublisher);
+                new PaymentOutcomeRecorder(idempotencyRecords, objectMapper);
     }
 
     public BillerResponse inquire(BillerRequest request) {
@@ -362,9 +336,6 @@ public class PaymentOrchestrator {
                             "Payment to " + biller.getCode() + " timed out: " + reason,
                             "PAYMENT",
                             managed.getReferenceCode());
-                    if (retryScheduler != null) {
-                        retryScheduler.schedulePayment(managed.getId());
-                    }
                 }
                 outcomes.updateIdempotency(managed);
                 return PaymentResponses.of(managed);
@@ -393,7 +364,6 @@ public class PaymentOrchestrator {
                             "user:" + userId,
                             reason);
                     managed = payments.saveAndFlush(managed);
-                    outcomes.publishOutcome(managed, PaymentStatus.FAILED, reason);
                 }
                 outcomes.updateIdempotency(managed);
                 return PaymentResponses.of(managed);
@@ -490,7 +460,6 @@ public class PaymentOrchestrator {
             managed = refundPolicy.refund(
                     managed, current, holdId, "BILLER:TOPUP_NET", reason);
             managed = payments.saveAndFlush(managed);
-            outcomes.publishOutcome(managed, PaymentStatus.FAILED, reason);
             outcomes.updateIdempotency(managed);
             return new TopUpNetCallbackResponse(
                     "PROCESSED", referenceId, PaymentStatus.REFUNDED);
@@ -521,7 +490,6 @@ public class PaymentOrchestrator {
                 "Paid " + billerCode + " " + managed.getAmountMoney() + " + fee " + fee,
                 "PAYMENT",
                 managed.getReferenceCode());
-        outcomes.publishOutcome(managed, PaymentStatus.COMPLETED, reason);
         return managed;
     }
 
@@ -697,7 +665,11 @@ public class PaymentOrchestrator {
 
     private void recordTransition(
             Payment payment, PaymentStatus from, PaymentStatus to, String reason) {
-        transitions.save(new PaymentStatusTransition(payment, from, to, reason));
+        if (statusChanges != null) {
+            statusChanges.record(payment, from, to, reason);
+        } else {
+            transitions.save(new PaymentStatusTransition(payment, from, to, reason));
+        }
     }
 
     private String serializeJson(Object value, String errorMessage) {
