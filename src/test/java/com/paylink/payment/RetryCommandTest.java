@@ -32,8 +32,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -53,8 +51,8 @@ class RetryCommandTest {
     private final ConfigService config = mock(ConfigService.class);
     private final IdempotencyRecordRepository idempotencyRecords =
             mock(IdempotencyRecordRepository.class);
-    private final ApplicationEventPublisher eventPublisher =
-            mock(ApplicationEventPublisher.class);
+    private final PaymentStatusChangeRecorder statusChanges =
+            mock(PaymentStatusChangeRecorder.class);
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private final Hold hold = new Hold();
 
@@ -110,7 +108,7 @@ class RetryCommandTest {
     private RetryCommand commandWithOutcomes() {
         return new RetryCommand(payment.getId(), 1, payments, transitions, factory, audit,
                 walletService, holds, config, idempotencyRecords, objectMapper,
-                eventPublisher, noopTx());
+                statusChanges, noopTx());
     }
 
     private void biller(String status, boolean timedOut) {
@@ -253,7 +251,7 @@ class RetryCommandTest {
     }
 
     @Test
-    void confirmedReQueryRefreshesIdempotencyAndPublishesCompletedOutcome() throws Exception {
+    void confirmedReQueryRefreshesIdempotencyAndRecordsTheStatusChange() throws Exception {
         biller("CONFIRMED", false);
 
         assertThat(commandWithOutcomes().execute()).isEqualTo(RetryCommand.Outcome.CONFIRMED);
@@ -263,14 +261,12 @@ class RetryCommandTest {
         assertThat(replayed.state()).isEqualTo(PaymentStatus.COMPLETED);
         verify(idempotencyRecords).save(idempotencyRecord);
 
-        ArgumentCaptor<PaymentOutcomeEvent> event = ArgumentCaptor.forClass(PaymentOutcomeEvent.class);
-        verify(eventPublisher).publishEvent(event.capture());
-        assertThat(event.getValue().status()).isEqualTo(PaymentStatus.COMPLETED);
-        assertThat(event.getValue().paymentId()).isEqualTo(payment.getId());
+        verify(statusChanges)
+                .record(eq(payment), eq(PaymentStatus.UNKNOWN), eq(PaymentStatus.COMPLETED), anyString());
     }
 
     @Test
-    void refusedReQueryRefreshesIdempotencyPublishesFailedAndAuditsRefund() throws Exception {
+    void refusedReQueryRefreshesIdempotencyRecordsBothChangesAndAuditsRefund() throws Exception {
         biller("REFUSED", false);
 
         assertThat(commandWithOutcomes().execute()).isEqualTo(RetryCommand.Outcome.REFUSED);
@@ -281,9 +277,15 @@ class RetryCommandTest {
         assertThat(replayed.state()).isEqualTo(PaymentStatus.REFUNDED);
         verify(idempotencyRecords).save(idempotencyRecord);
 
-        ArgumentCaptor<PaymentOutcomeEvent> event = ArgumentCaptor.forClass(PaymentOutcomeEvent.class);
-        verify(eventPublisher).publishEvent(event.capture());
-        assertThat(event.getValue().status()).isEqualTo(PaymentStatus.FAILED);
+        verify(statusChanges)
+                .record(eq(payment), eq(PaymentStatus.UNKNOWN), eq(PaymentStatus.FAILED), anyString());
+        verify(statusChanges)
+                .record(
+                        eq(payment),
+                        eq(PaymentStatus.FAILED),
+                        eq(PaymentStatus.REFUNDED),
+                        eq(FailedPaymentRefund.RELEASED_REASON),
+                        anyString());
 
         verify(audit).record(
                 eq("SYSTEM"),

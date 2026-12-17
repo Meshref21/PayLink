@@ -53,7 +53,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -106,7 +105,7 @@ class PaymentOrchestratorHappyPathTest {
                 catalog, factory, users, walletService, feeService, configService,
                 payments, transitions, inquiries, idempotencyRecords, auditRecorder,
                 fraudChain, txTemplate, new ObjectMapper(), clock,
-                mock(ApplicationEventPublisher.class));
+                null);
 
         userId = UUID.randomUUID();
         customer = new Customer();
@@ -309,7 +308,7 @@ class PaymentOrchestratorHappyPathTest {
         PaymentOrchestrator javaTimeOrchestrator = new PaymentOrchestrator(
                 catalog, factory, users, walletService, feeService, configService,
                 payments, transitions, inquiries, idempotencyRecords, auditRecorder,
-                fraudChain, noopTx, mapper, clock, mock(ApplicationEventPublisher.class));
+                fraudChain, noopTx, mapper, clock, null);
 
         CreatePaymentRequest req = new CreatePaymentRequest(
                 serviceId, new BigDecimal("250.50"), Map.of("meterNumber", "EL-1001"));
