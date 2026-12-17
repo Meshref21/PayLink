@@ -25,14 +25,24 @@ final class FailedPaymentRefund {
     private final WalletService walletService;
     private final PaymentStatusTransitionRepository transitions;
     private final AuditRecorder auditRecorder;
+    private final PaymentStatusChangeRecorder statusChanges;
 
     FailedPaymentRefund(
             WalletService walletService,
             PaymentStatusTransitionRepository transitions,
             AuditRecorder auditRecorder) {
+        this(walletService, transitions, auditRecorder, null);
+    }
+
+    FailedPaymentRefund(
+            WalletService walletService,
+            PaymentStatusTransitionRepository transitions,
+            AuditRecorder auditRecorder,
+            PaymentStatusChangeRecorder statusChanges) {
         this.walletService = walletService;
         this.transitions = transitions;
         this.auditRecorder = auditRecorder;
+        this.statusChanges = statusChanges;
     }
 
     /**
@@ -47,14 +57,21 @@ final class FailedPaymentRefund {
             String actorWho,
             String reason) {
         payment.fail();
-        transitions.save(new PaymentStatusTransition(
-                payment, previousStatus, PaymentStatus.FAILED, reason));
+        recordTransition(payment, previousStatus, PaymentStatus.FAILED, reason);
 
         walletService.releaseHold(holdId);
 
         payment.refund();
-        transitions.save(new PaymentStatusTransition(
-                payment, PaymentStatus.FAILED, PaymentStatus.REFUNDED, RELEASED_REASON));
+        if (statusChanges != null) {
+            statusChanges.record(
+                    payment,
+                    PaymentStatus.FAILED,
+                    PaymentStatus.REFUNDED,
+                    RELEASED_REASON,
+                    reason);
+        } else {
+            recordTransition(payment, PaymentStatus.FAILED, PaymentStatus.REFUNDED, RELEASED_REASON);
+        }
 
         auditRecorder.record(
                 actorWho,
@@ -63,5 +80,14 @@ final class FailedPaymentRefund {
                 "PAYMENT",
                 payment.getReferenceCode());
         return payment;
+    }
+
+    private void recordTransition(
+            Payment payment, PaymentStatus from, PaymentStatus to, String reason) {
+        if (statusChanges != null) {
+            statusChanges.record(payment, from, to, reason);
+        } else {
+            transitions.save(new PaymentStatusTransition(payment, from, to, reason));
+        }
     }
 }

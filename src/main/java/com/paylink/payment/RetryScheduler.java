@@ -13,7 +13,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,7 +39,7 @@ public class RetryScheduler {
     private final HoldRepository holdRepository;
     private final IdempotencyRecordRepository idempotencyRecords;
     private final ObjectMapper objectMapper;
-    private final ApplicationEventPublisher eventPublisher;
+    private final PaymentStatusChangeRecorder statusChanges;
     private final Clock clock;
     private final TransactionTemplate txTemplate;
 
@@ -53,7 +52,7 @@ public class RetryScheduler {
             Clock clock,
             TransactionTemplate txTemplate) {
         this(payments, transitions, adapterFactory, auditRecorder, config,
-                null, null, null, null, null, clock, txTemplate);
+                null, null, null, null, clock, txTemplate, null);
     }
 
     @Autowired
@@ -67,9 +66,9 @@ public class RetryScheduler {
             HoldRepository holdRepository,
             IdempotencyRecordRepository idempotencyRecords,
             ObjectMapper objectMapper,
-            ApplicationEventPublisher eventPublisher,
             Clock clock,
-            TransactionTemplate txTemplate) {
+            TransactionTemplate txTemplate,
+            PaymentStatusChangeRecorder statusChanges) {
         this.payments = payments;
         this.transitions = transitions;
         this.adapterFactory = adapterFactory;
@@ -79,7 +78,7 @@ public class RetryScheduler {
         this.holdRepository = holdRepository;
         this.idempotencyRecords = idempotencyRecords;
         this.objectMapper = objectMapper;
-        this.eventPublisher = eventPublisher;
+        this.statusChanges = statusChanges;
         this.clock = clock;
         this.txTemplate = txTemplate;
     }
@@ -89,13 +88,20 @@ public class RetryScheduler {
      * configured delay.
      */
     public void schedulePayment(UUID paymentId) {
-        txTemplate.executeWithoutResult(status -> payments.findById(paymentId).ifPresent(p -> {
-            if (p.getNextRetryAt() != null || p.getRetryAttempts() > 0) {
-                return; // already planned or already tried: calling twice changes nothing
-            }
-            p.setNextRetryAt(clock.instant().plus(delayFor(1)));
-            payments.save(p);
-        }));
+        txTemplate.executeWithoutResult(
+                status ->
+                        payments.findByIdForUpdate(paymentId)
+                                .filter(p -> p.getStatus() == PaymentStatus.UNKNOWN)
+                                .ifPresent(
+                                        p -> {
+                                            if (p.getNextRetryAt() != null
+                                                    || p.getRetryAttempts() > 0) {
+                                                return;
+                                            }
+                                            p.setNextRetryAt(
+                                                    clock.instant().plus(delayFor(1)));
+                                            payments.save(p);
+                                        }));
     }
 
     @Scheduled(fixedDelayString = "${paylink.retry.poll-ms:15000}")
@@ -122,8 +128,7 @@ public class RetryScheduler {
         try {
             outcome = new RetryCommand(paymentId, attempt, payments, transitions,
                     adapterFactory, auditRecorder, walletService, holdRepository,
-                    config, idempotencyRecords, objectMapper, eventPublisher,
-                    txTemplate).execute();
+                    config, idempotencyRecords, objectMapper, statusChanges, txTemplate).execute();
         } catch (RuntimeException e) {
             log.warn("Re-query {} of payment {} failed", attempt, paymentId, e);
             outcome = RetryCommand.Outcome.NO_ANSWER; // counts as an attempt, so it can't loop forever

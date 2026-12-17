@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,6 +36,7 @@ public class RefundRequestService {
   private final WalletService walletService;
   private final AuditRecorder auditRecorder;
   private final PaymentOutcomeRecorder outcomes;
+  private final PaymentStatusChangeRecorder statusChanges;
 
   public RefundRequestService(
       RefundRequestRepository refundRequests,
@@ -44,13 +46,34 @@ public class RefundRequestService {
       AuditRecorder auditRecorder,
       IdempotencyRecordRepository idempotencyRecords,
       ObjectMapper objectMapper) {
+    this(
+        refundRequests,
+        payments,
+        transitions,
+        walletService,
+        auditRecorder,
+        idempotencyRecords,
+        objectMapper,
+        null);
+  }
+
+  @Autowired
+  public RefundRequestService(
+      RefundRequestRepository refundRequests,
+      PaymentRepository payments,
+      PaymentStatusTransitionRepository transitions,
+      WalletService walletService,
+      AuditRecorder auditRecorder,
+      IdempotencyRecordRepository idempotencyRecords,
+      ObjectMapper objectMapper,
+      PaymentStatusChangeRecorder statusChanges) {
     this.refundRequests = refundRequests;
     this.payments = payments;
     this.transitions = transitions;
     this.walletService = walletService;
     this.auditRecorder = auditRecorder;
-    // FR-27 does not require a notification; null publisher means idempotency only.
-    this.outcomes = new PaymentOutcomeRecorder(idempotencyRecords, objectMapper, null);
+    this.outcomes = new PaymentOutcomeRecorder(idempotencyRecords, objectMapper);
+    this.statusChanges = statusChanges;
   }
 
   /** Customer asks for a Completed payment to be refunded. */
@@ -148,9 +171,14 @@ public class RefundRequestService {
     walletService.refundPayment(
         payment.getWallet().getId(), payment.getId(), amount, "Refund for payment " + reference);
     payment.refund();
-    transitions.save(
-        new PaymentStatusTransition(
-            payment, PaymentStatus.COMPLETED, PaymentStatus.REFUNDED, truncate(why)));
+    String transitionReason = truncate(why);
+    if (statusChanges != null) {
+      statusChanges.record(payment, PaymentStatus.COMPLETED, PaymentStatus.REFUNDED, transitionReason);
+    } else {
+      transitions.save(
+          new PaymentStatusTransition(
+              payment, PaymentStatus.COMPLETED, PaymentStatus.REFUNDED, transitionReason));
+    }
     payments.saveAndFlush(payment);
 
     request.setStatus(RefundRequestStatus.APPROVED);
