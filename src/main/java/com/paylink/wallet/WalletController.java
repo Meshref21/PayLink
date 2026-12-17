@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import java.util.List;
 
 /**
  * Wallet endpoints for the logged-in user (FR-3, FR-4). Authentication is a signed
@@ -56,6 +57,27 @@ public class WalletController {
         entry.getReferenceCode(),
         entry.getAmount(),
         walletService.getAvailableBalance(wallet.getId()).amount());
+  }
+
+  /** Newest-first transaction history of the logged-in user's wallet (FR-3). */
+  @GetMapping("/transactions")
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'AGENT')")
+  public List<WalletTransactionResponse> transactions(@AuthenticationPrincipal Jwt principal) {
+    Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
+    return walletService.history(wallet.getId()).stream()
+        .map(WalletController::toResponse)
+        .toList();
+  }
+
+  private static WalletTransactionResponse toResponse(LedgerEntry entry) {
+    return new WalletTransactionResponse(
+        entry.getCreatedAt(),
+        entry.getEntryType().name(),
+        entry.getDirection().name(),
+        entry.getAmount(),
+        entry.getCurrency(),
+        entry.getReferenceCode(),
+        entry.getDescription());
   }
 
   private UUID userIdFrom(Jwt principal) {
