@@ -38,7 +38,6 @@ class CatalogSeedIT {
     private static final UUID ELECTRO_SERVICE = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private static final UUID AQUA_SERVICE    = UUID.fromString("20000000-0000-0000-0000-000000000002");
     private static final UUID TOPUP_SERVICE   = UUID.fromString("20000000-0000-0000-0000-000000000003");
-    private static final UUID NET_SERVICE     = UUID.fromString("20000000-0000-0000-0000-000000000004");
 
     @Autowired BillerRepository billers;
     @Autowired BillerServiceRepository services;
@@ -52,10 +51,10 @@ class CatalogSeedIT {
     // ---------- V5 seed + BillerRepository ----------
 
     @Test
-    void fourBillersAreSeededAndActive() {
+    void threeBillersAreSeededAndActive() {
         assertThat(billers.findByActiveTrue())
                 .extracting(Biller::getCode)
-                .containsExactlyInAnyOrder("ELECTROCO", "AQUACO", "TOPUP_NET", "NETCO");
+                .containsExactlyInAnyOrder("ELECTROCO", "AQUACO", "TOPUP_NET");
     }
 
     @Test
@@ -111,7 +110,6 @@ class CatalogSeedIT {
         assertThat(fields.findByServiceId(TOPUP_SERVICE))
                 .extracting(InputField::getValidationPattern)
                 .containsExactly("^01[0125][0-9]{8}$");
-        assertThat(fields.findByServiceId(NET_SERVICE)).extracting(InputField::getName).containsExactly("subscriberId");
         assertThat(fields.findByServiceId(ELECTRO_SERVICE)).allMatch(InputField::isRequired);
     }
 
@@ -122,7 +120,6 @@ class CatalogSeedIT {
         assertThat(feeRules.findByServiceId(ELECTRO_SERVICE)).map(FeeRule::getRuleType).contains(FeeRuleType.FIXED);
         assertThat(feeRules.findByServiceId(AQUA_SERVICE)).map(FeeRule::getRuleType).contains(FeeRuleType.FIXED);
         assertThat(feeRules.findByServiceId(TOPUP_SERVICE)).map(FeeRule::getRuleType).contains(FeeRuleType.PERCENTAGE);
-        assertThat(feeRules.findByServiceId(NET_SERVICE)).map(FeeRule::getRuleType).contains(FeeRuleType.TIERED);
         assertThat(feeRules.findByServiceId(UUID.randomUUID())).isEmpty();
     }
 
@@ -138,9 +135,6 @@ class CatalogSeedIT {
         // mobile top-up: 1.5%, minimum 1
         assertThat(feeService.feeFor(TOPUP_SERVICE, Money.egp("100.00"))).isEqualTo(Money.egp("1.50"));
         assertThat(feeService.feeFor(TOPUP_SERVICE, Money.egp("20.00"))).isEqualTo(Money.egp("1.00"));
-        // internet: tiered at 200
-        assertThat(feeService.feeFor(NET_SERVICE, Money.egp("200.00"))).isEqualTo(Money.egp("2.00"));
-        assertThat(feeService.feeFor(NET_SERVICE, Money.egp("200.01"))).isEqualTo(Money.egp("4.00"));
     }
 
     @Test
