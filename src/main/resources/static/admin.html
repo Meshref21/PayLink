@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — admin console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink — Admin</h1>
+  <nav>
+    <a data-nav="wallet" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" href="topupnet.html">TopUpNet</a>
+    <a data-nav="admin" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section id="accessNotice" class="hidden">
+    <h2>Admin console</h2>
+    <p id="accessText"></p>
+  </section>
+
+  <div id="console" class="hidden">
+    <!-- ====== DAILY REPORT (FR-28) ====== -->
+    <section>
+      <h2>Daily report (FR-28)</h2>
+      <div class="row" style="align-items:end">
+        <div style="flex:0 0 200px"><label>Date (UTC)</label><input type="date" id="reportDate"></div>
+        <div style="flex:0"><button class="primary" id="reportLoad">Load report</button></div>
+      </div>
+      <div id="reportBox" style="margin-top:10px"></div>
+    </section>
+
+    <!-- ====== VERIFY USER (FR-2) ====== -->
+    <section>
+      <h2>Upgrade account to verified (FR-2)</h2>
+      <p class="hint">Verified accounts pay up to 30,000 EGP per day instead of 5,000.
+         Look the account up by its phone number, then upgrade.</p>
+      <div class="row" style="align-items:end">
+        <div style="flex:2"><label>Phone number</label><input id="lookupPhone" placeholder="01012345678"></div>
+        <div style="flex:0"><button class="primary" id="lookupButton">Look up</button></div>
+      </div>
+      <div id="lookupResult" style="margin-top:10px"></div>
+      <div id="upgradeRow" class="hidden">
+        <button class="primary" id="verifyButton">Upgrade to verified</button>
+      </div>
+      <div id="upgradeMsg" class="msg"></div>
+    </section>
+
+    <!-- ====== CONFIG (FR-24) ====== -->
+    <section>
+      <h2>Runtime configuration (FR-24)</h2>
+      <p class="hint">Fee, limit, promotion and retry values. Changes take effect on the
+         next request — no redeploy — and are written to the audit log.</p>
+      <div id="configRows"></div>
+    </section>
+
+    <!-- ====== BILLERS (FR-6) ====== -->
+    <section>
+      <h2>Biller catalog (FR-6)</h2>
+      <div id="billerRows"></div>
+      <div class="row" style="margin-top:12px; align-items:end">
+        <div><label>New biller name</label><input id="newBillerName" placeholder="GasCo"></div>
+        <div><label>Code</label><input id="newBillerCode" placeholder="GASCO"></div>
+        <div style="flex:0"><button class="primary" id="addBillerButton">Add biller</button></div>
+      </div>
+      <div id="billerMsg" class="msg"></div>
+    </section>
+
+    <!-- ====== RECONCILIATION (FR-26) ====== -->
+    <section>
+      <h2>Reconciliation (FR-26)</h2>
+      <p class="hint">Upload a biller's nightly settlement CSV — header
+         <b>reference_code,amount,status</b>, one payment per line, e.g.
+         <b>PAY-123,182.50,CONFIRMED</b>. PayLink compares it with its own records.</p>
+      <div class="row" style="align-items:end">
+        <div><label>Biller</label><select id="reconBiller"></select></div>
+        <div><label>Settlement date</label><input type="date" id="reconDate"></div>
+        <div style="flex:2"><label>Settlement CSV</label><input type="file" id="reconFile" accept=".csv,text/csv"></div>
+        <div style="flex:0"><button class="primary" id="reconUpload">Upload &amp; reconcile</button></div>
+      </div>
+      <div id="reconBox" style="margin-top:10px"></div>
+    </section>
+  </div>
+</main>
+
+<script src="js/common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("admin");
+
+const ADMIN_ONLY = "This console requires the ADMIN role. Support employees use the "
+    + "reconciliation and reporting APIs documented in OpenAPI.";
+
+if (PayLinkUI.role() !== "ADMIN") {
+  document.getElementById("accessNotice").classList.remove("hidden");
+  document.getElementById("accessText").textContent =
+      PayLinkUI.token ? ADMIN_ONLY : ADMIN_ONLY;
+} else {
+  document.getElementById("console").classList.remove("hidden");
+  initConsole();
+}
+
+function initConsole() {
+  const today = new Date().toISOString().slice(0, 10);
+  document.getElementById("reportDate").value = today;
+  document.getElementById("reconDate").value = today;
+
+  // ---- FR-28 daily report ----
+  document.getElementById("reportLoad").addEventListener("click", async () => {
+    const date = document.getElementById("reportDate").value;
+    try {
+      const report = await PayLinkUI.api("/api/admin/reports/daily?date=" + date);
+      const rows = report.rows || [];
+      if (rows.length === 0) {
+        document.getElementById("reportBox").innerHTML =
+            '<p class="hint">No payments on ' + date + ".</p>";
+        return;
+      }
+      document.getElementById("reportBox").innerHTML =
+          '<table><thead><tr><th>Biller</th><th>Payments</th><th>Fees earned</th>' +
+          "<th>Commissions</th><th>Failed</th></tr></thead><tbody>" +
+          rows.map(row => "<tr><td>" + row.billerName + '</td><td class="num">' +
+              row.paymentCount + '</td><td class="num">' + row.feesEarned +
+              '</td><td class="num">' + row.commissionsPaid + '</td><td class="num">' +
+              row.failedCount + "</td></tr>").join("") + "</tbody></table>";
+    } catch (e) { document.getElementById("reportBox").innerHTML =
+        '<p class="msg err">' + e.message + "</p>"; }
+  });
+  document.getElementById("reportLoad").click();
+
+  // ---- FR-2 lookup + upgrade ----
+  let lookedUp = null;
+  document.getElementById("lookupButton").addEventListener("click", async () => {
+    const phone = document.getElementById("lookupPhone").value.trim();
+    try {
+      lookedUp = await PayLinkUI.api("/api/admin/users/by-phone/" + encodeURIComponent(phone));
+      document.getElementById("lookupResult").innerHTML =
+          '<p><b>' + lookedUp.fullName + "</b> — " + lookedUp.phoneNumber +
+          ' <span class="badge ' +
+          (lookedUp.verificationLevel === "VERIFIED" ? "badge-ok" : "badge-warn") + '">' +
+          lookedUp.verificationLevel + "</span> · " + lookedUp.role + " · " +
+          lookedUp.status + "</p>";
+      const canUpgrade = lookedUp.verificationLevel !== "VERIFIED"
+          && (lookedUp.role === "CUSTOMER" || lookedUp.role === "AGENT");
+      document.getElementById("upgradeRow").classList.toggle("hidden", !canUpgrade);
+      PayLinkUI.msg("upgradeMsg", "");
+    } catch (e) {
+      lookedUp = null;
+      document.getElementById("lookupResult").innerHTML = "";
+      document.getElementById("upgradeRow").classList.add("hidden");
+      PayLinkUI.msg("upgradeMsg", "Lookup failed: " + e.message, true);
+    }
+  });
+
+  document.getElementById("verifyButton").addEventListener("click", async () => {
+    if (!lookedUp) return;
+    try {
+      const updated = await PayLinkUI.api(
+          "/api/admin/users/" + lookedUp.userId + "/verify", { method: "POST" });
+      PayLinkUI.msg("upgradeMsg",
+          updated.fullName + " is now " + updated.verificationLevel
+          + " — the 30,000 EGP daily limit applies from the next payment.");
+      document.getElementById("lookupButton").click();
+    } catch (e) { PayLinkUI.msg("upgradeMsg", "Upgrade failed: " + e.message, true); }
+  });
+
+  // ---- FR-24 configuration ----
+  async function loadConfig() {
+    const settings = await PayLinkUI.api("/api/admin/config");
+    document.getElementById("configRows").innerHTML = settings.map(setting =>
+        '<div class="row" style="align-items:end; margin-bottom:6px">' +
+        '<div style="flex:2"><label>' + setting.key + "</label>" +
+        '<span class="hint">' + (setting.description || "") + "</span></div>" +
+        '<div><input data-key="' + setting.key + '" value="' + setting.value + '"></div>' +
+        '<div style="flex:0"><button class="primary save-config" data-key="' + setting.key +
+        '">Save</button></div></div>').join("");
+    document.querySelectorAll(".save-config").forEach(button => {
+      button.addEventListener("click", async () => {
+        const key = button.dataset.key;
+        const input = document.querySelector('input[data-key="' + key + '"]');
+        try {
+          const updated = await PayLinkUI.api("/api/admin/config/" + encodeURIComponent(key),
+              { method: "PUT", body: JSON.stringify({ value: input.value }) });
+          PayLinkUI.msg("billerMsg", key + " updated to " + updated.value
+              + " (audited, effective immediately)");
+        } catch (e) { PayLinkUI.msg("billerMsg", "Update failed: " + e.message, true); }
+      });
+    });
+  }
+  loadConfig();
+
+  // ---- FR-6 biller catalog ----
+  async function loadBillers() {
+    const billers = await PayLinkUI.api("/api/admin/billers");
+    document.getElementById("billerRows").innerHTML =
+        '<table><thead><tr><th>Name</th><th>Code</th><th>Status</th><th></th></tr></thead><tbody>' +
+        billers.map(biller =>
+            "<tr><td>" + biller.name + "</td><td>" + biller.code + "</td><td>" +
+            '<span class="badge ' + (biller.active ? "badge-ok" : "badge-err") + '">' +
+            (biller.active ? "Active" : "Disabled") + "</span></td><td>" +
+            '<button class="primary toggle-biller" data-id="' + biller.id + '" data-active="' +
+            biller.active + '">' + (biller.active ? "Disable" : "Enable") + "</button>" +
+            "</td></tr>").join("") + "</tbody></table>";
+    document.querySelectorAll(".toggle-biller").forEach(button => {
+      button.addEventListener("click", async () => {
+        const action = button.dataset.active === "true" ? "disable" : "enable";
+        try {
+          await PayLinkUI.api("/api/admin/billers/" + button.dataset.id + "/" + action,
+              { method: "PATCH" });
+          await loadBillers();
+          await loadConfig();
+        } catch (e) { PayLinkUI.msg("billerMsg", "Toggle failed: " + e.message, true); }
+      });
+    });
+  }
+  loadBillers();
+
+  document.getElementById("addBillerButton").addEventListener("click", async () => {
+    try {
+      await PayLinkUI.api("/api/admin/billers", { method: "POST", body: JSON.stringify({
+        name: document.getElementById("newBillerName").value.trim(),
+        code: document.getElementById("newBillerCode").value.trim() }) });
+      document.getElementById("newBillerName").value = "";
+      document.getElementById("newBillerCode").value = "";
+      PayLinkUI.msg("billerMsg", "Biller added. Remember to add its services and input fields (FR-7).");
+      await loadBillers();
+    } catch (e) { PayLinkUI.msg("billerMsg", "Add failed: " + e.message, true); }
+  });
+
+  // ---- FR-26 reconciliation ----
+  loadBillersIntoReconSelect();
+
+  async function loadBillersIntoReconSelect() {
+    const billers = await PayLinkUI.api("/api/admin/billers");
+    document.getElementById("reconBiller").innerHTML = billers.map(biller =>
+        '<option value="' + biller.id + '">' + biller.name + "</option>").join("");
+  }
+
+  document.getElementById("reconUpload").addEventListener("click", async () => {
+    const fileInput = document.getElementById("reconFile");
+    if (!fileInput.files || fileInput.files.length === 0) {
+      PayLinkUI.msg("reconBox", "Choose a settlement CSV file first.", true);
+      return;
+    }
+    const form = new FormData();
+    form.append("billerId", document.getElementById("reconBiller").value);
+    form.append("settlementDate", document.getElementById("reconDate").value);
+    form.append("file", fileInput.files[0]);
+    try {
+      const res = await fetch("/api/admin/reconciliation", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + PayLinkUI.token },
+        body: form });
+      const report = await res.json();
+      if (!res.ok) throw new Error(report.error || report.message || res.status);
+      document.getElementById("reconBox").innerHTML =
+          '<span class="badge ' + (report.discrepancyCount === 0 ? "badge-ok" : "badge-err") +
+          '">' + report.discrepancyCount + " discrepancies</span> " +
+          "PayLink records: " + report.paylinkCount + " · settlement rows: " +
+          report.settlementCount +
+          (report.parseErrors && report.parseErrors.length
+              ? '<p class="msg err">Parse errors: ' + report.parseErrors.join("; ") + "</p>" : "") +
+          ((report.discrepancies || []).length
+              ? "<pre style='white-space:pre-wrap;font-size:12px'>" +
+                JSON.stringify(report.discrepancies, null, 2) + "</pre>"
+              : "");
+    } catch (e) { document.getElementById("reconBox").innerHTML =
+        '<p class="msg err">Reconciliation failed: ' + e.message + "</p>"; }
+  });
+}
+</script>
+</body>
+</html>

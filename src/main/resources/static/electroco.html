@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — ElectroCo (electricity)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink</h1>
+  <nav>
+    <a data-nav="wallet" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" href="topupnet.html">TopUpNet</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section>
+    <h2>ElectroCo — electricity bills</h2>
+    <p class="hint">
+      REST/JSON, fast, confirms immediately. Pay with your wallet: the amount is
+      taken from the bill inquiry (FR-8), the hold converts to a final charge on
+      confirmation (FR-12).
+    </p>
+  </section>
+  <section id="paymentPanel"></section>
+  <section id="resultPanel" class="hidden"></section>
+</main>
+
+<script src="js/common.js"></script>
+<script src="js/biller-page.js"></script>
+<script>
+initBillerPage({
+  nav: "electroco",
+  serviceId: "20000000-0000-0000-0000-000000000001",
+  fields: [ { name: "meterNumber", label: "Meter number",
+              placeholder: "EL-1001 (mock meters: EL-1001 … EL-1007)" } ],
+  amountMode: "hidden"
+});
+</script>
+</body>
+</html>

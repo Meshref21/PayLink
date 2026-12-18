@@ -50,6 +50,23 @@ public class SecurityConfig implements WebMvcConfigurer {
                     .permitAll()
                     .requestMatchers(org.springframework.http.HttpMethod.GET, "/actuator/health")
                     .permitAll()
+                    // The demo web UI (static pages + assets) and the error dispatch
+                    // are public; every API call the pages make still needs a JWT.
+                    .requestMatchers(
+                        org.springframework.http.HttpMethod.GET,
+                        "/",
+                        "/index.html",
+                        "/wallet.html",
+                        "/pay.html",
+                        "/admin.html",
+                        "/electroco.html",
+                        "/aquaco.html",
+                        "/topupnet.html",
+                        "/css/*",
+                        "/js/*",
+                        "/favicon.ico",
+                        "/error")
+                    .permitAll()
                     .anyRequest()
                     .authenticated())
         .oauth2ResourceServer(

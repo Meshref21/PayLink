@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — TopUpNet (mobile top-up)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink</h1>
+  <nav>
+    <a data-nav="wallet" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" href="topupnet.html">TopUpNet</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section>
+    <h2>TopUpNet — mobile top-up</h2>
+    <p class="hint">
+      Asynchronous REST/JSON: TopUpNet accepts the request first and answers through
+      our callback URL afterwards. Fee: 1.5% of the amount, minimum 1 EGP.
+    </p>
+  </section>
+  <section id="paymentPanel"></section>
+  <section id="resultPanel" class="hidden"></section>
+</main>
+
+<script src="js/common.js"></script>
+<script src="js/biller-page.js"></script>
+<script>
+initBillerPage({
+  nav: "topupnet",
+  serviceId: "20000000-0000-0000-0000-000000000003",
+  fields: [ { name: "phone_number", label: "Phone number",
+              placeholder: "01012345678 (01[0/1/2/5] + 8 digits)" } ],
+  amountMode: "required",
+  asyncHint: "TopUpNet is asynchronous: your payment stays held while the carrier "
+      + "processes the top-up, and the callback completes or refunds it."
+});
+</script>
+</body>
+</html>
