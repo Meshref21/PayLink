@@ -11,6 +11,7 @@ import java.time.Instant;
 public record WalletTransactionResponse(
         Instant createdAt,
         String type,
+        String balanceBucket,
         String direction,
         BigDecimal amount,
         String currency,

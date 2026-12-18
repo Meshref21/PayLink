@@ -73,6 +73,7 @@ public class WalletController {
     return new WalletTransactionResponse(
         entry.getCreatedAt(),
         entry.getEntryType().name(),
+        entry.getBalanceBucket().name(),
         entry.getDirection().name(),
         entry.getAmount(),
         entry.getCurrency(),

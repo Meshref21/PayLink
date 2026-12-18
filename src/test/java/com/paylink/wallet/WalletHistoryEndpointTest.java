@@ -42,10 +42,11 @@ class WalletHistoryEndpointTest {
     walletId = UUID.randomUUID();
   }
 
-  private LedgerEntry entry(String type, String direction, String amount, String reference,
-      String createdAt) {
+  private LedgerEntry entry(String type, String bucket, String direction, String amount,
+      String reference, String createdAt) {
     LedgerEntry entry = new LedgerEntry();
     entry.setEntryType(LedgerEntryType.valueOf(type));
+    entry.setBalanceBucket(BalanceBucket.valueOf(bucket));
     entry.setDirection(EntryDirection.valueOf(direction));
     entry.setAmount(new BigDecimal(amount));
     entry.setCurrency("EGP");
@@ -59,13 +60,16 @@ class WalletHistoryEndpointTest {
   void customerSeesHistoryNewestFirst() throws Exception {
     when(walletService.walletOfUser(userId)).thenReturn(wallet());
     when(walletService.history(walletId)).thenReturn(List.of(
-        entry("PAYMENT_SETTLED", "DEBIT", "352.50", "PAY-2", "2026-12-17T10:05:00Z"),
-        entry("TOP_UP", "CREDIT", "500.00", "TOP-1", "2026-12-17T09:00:00Z")));
+        entry("PAYMENT_SETTLED", "AVAILABLE", "DEBIT", "352.50", "PAY-2",
+            "2026-12-17T10:05:00Z"),
+        entry("TOP_UP", "AVAILABLE", "CREDIT", "500.00", "TOP-1",
+            "2026-12-17T09:00:00Z")));
 
     mvc.perform(get("/wallet/transactions").with(jwt().jwt(j -> j.subject(userId.toString()))
             .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].type").value("PAYMENT_SETTLED"))
+        .andExpect(jsonPath("$[0].balanceBucket").value("AVAILABLE"))
         .andExpect(jsonPath("$[0].direction").value("DEBIT"))
         .andExpect(jsonPath("$[0].amount").value(352.50))
         .andExpect(jsonPath("$[0].referenceCode").value("PAY-2"))
