@@ -13,10 +13,12 @@
 <header>
   <h1>PayLink</h1>
   <nav>
-    <a data-nav="wallet" href="wallet.html">Wallet</a>
-    <a data-nav="electroco" href="electroco.html">ElectroCo</a>
-    <a data-nav="aquaco" href="aquaco.html">AquaCo</a>
-    <a data-nav="topupnet" href="topupnet.html">TopUpNet</a>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
     <span id="whoami"></span>
     <button id="logoutButton">Log out</button>
   </nav>
@@ -38,7 +40,7 @@
   </section>
 
   <section id="walletSection" class="hidden">
-    <h2>Wallet (FR-3 / FR-4)</h2>    <div class="balance">
+    <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Wallet</h2>    <div class="balance">
       <div>Available<br><b id="available">–</b></div>
       <div>Held<br><b id="held">–</b></div>
       <div>Currency<br><b id="currency">EGP</b></div>
@@ -56,7 +58,7 @@
   </section>
 
   <section id="historySection" class="hidden">
-    <h2>Transaction history</h2>
+    <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Transaction history</h2>
     <p class="hint">
       Every immutable ledger entry, newest first. A hold shows as one DEBIT on the
       AVAILABLE bucket and one CREDIT on the HELD bucket — the money moved pockets,
@@ -65,7 +67,7 @@
     <table>
       <thead>
         <tr><th>When (UTC)</th><th>Type</th><th>Bucket</th><th>Dir</th>
-            <th>Amount</th><th>Reference</th></tr>
+            <th>Amount</th><th>Biller</th><th>Reference</th></tr>
       </thead>
       <tbody id="historyRows"></tbody>
     </table>
@@ -99,8 +101,9 @@ async function loadHistory() {
   document.getElementById("historyRows").innerHTML = rows.map(entry =>
       "<tr><td>" + PayLinkUI.fmt(entry.createdAt) + "</td><td>" + entry.type +
       "</td><td>" + (entry.balanceBucket || "") + "</td><td>" + entry.direction +
-      '</td><td class="num">' + entry.amount + " " + entry.currency +
-      "</td><td>" + (entry.referenceCode || "") + "</td></tr>").join("");
+      '</td><td class="num">' + entry.amount + " " + entry.currency + "</td><td>" +
+      (entry.billerName || "—") + "</td><td>" + (entry.referenceCode || "") +
+      "</td></tr>").join("");
 }
 
 topupButton.addEventListener("click", async () => {

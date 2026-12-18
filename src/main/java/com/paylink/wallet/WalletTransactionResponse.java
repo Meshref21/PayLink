@@ -16,5 +16,6 @@ public record WalletTransactionResponse(
         BigDecimal amount,
         String currency,
         String referenceCode,
+        String billerName,
         String description) {
 }

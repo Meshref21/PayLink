@@ -1,6 +1,9 @@
 package com.paylink.wallet;
 
 import com.paylink.account.AccountStatusGuard;
+import com.paylink.catalog.Biller;
+import com.paylink.catalog.BillerRepository;
+import com.paylink.payment.PaymentRepository;
 import com.paylink.shared.money.Money;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -26,11 +29,18 @@ public class WalletController {
 
   private final WalletService walletService;
   private final AccountStatusGuard accountStatusGuard;
+  private final PaymentRepository payments;
+  private final BillerRepository billers;
 
   public WalletController(
-      WalletService walletService, AccountStatusGuard accountStatusGuard) {
+      WalletService walletService,
+      AccountStatusGuard accountStatusGuard,
+      PaymentRepository payments,
+      BillerRepository billers) {
     this.walletService = walletService;
     this.accountStatusGuard = accountStatusGuard;
+    this.payments = payments;
+    this.billers = billers;
   }
 
   @GetMapping("/balance")
@@ -65,11 +75,11 @@ public class WalletController {
   public List<WalletTransactionResponse> transactions(@AuthenticationPrincipal Jwt principal) {
     Wallet wallet = walletService.walletOfUser(userIdFrom(principal));
     return walletService.history(wallet.getId()).stream()
-        .map(WalletController::toResponse)
+        .map(this::toResponse)
         .toList();
   }
 
-  private static WalletTransactionResponse toResponse(LedgerEntry entry) {
+  private WalletTransactionResponse toResponse(LedgerEntry entry) {
     return new WalletTransactionResponse(
         entry.getCreatedAt(),
         entry.getEntryType().name(),
@@ -78,7 +88,19 @@ public class WalletController {
         entry.getAmount(),
         entry.getCurrency(),
         entry.getReferenceCode(),
+        billerNameFor(entry),
         entry.getDescription());
+  }
+
+  /** The biller a payment-related entry went to; null for top-ups (FR-3). */
+  private String billerNameFor(LedgerEntry entry) {
+    if (entry.getPaymentId() == null) {
+      return null;
+    }
+    return payments.findById(entry.getPaymentId())
+        .map(payment -> payment.getBiller())
+        .map(biller -> billers.findById(biller.getId()).map(Biller::getName).orElse(null))
+        .orElse(null);
   }
 
   private UUID userIdFrom(Jwt principal) {
