@@ -1,5 +1,14 @@
 package com.paylink.payment;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
+/** Lifecycle states of a PayLink bill payment. */
+@Schema(
+    description =
+        "Payment lifecycle state: INITIATED (Initiated), FUNDS_HELD (FundsHeld), "
+            + "SENT_TO_BILLER (SentToBiller), COMPLETED (Completed), FAILED (Failed), "
+            + "UNKNOWN (Unknown - timed out, being processed), REJECTED (Rejected by fraud/limits), "
+            + "REFUNDED (Refunded to wallet)")
 public enum PaymentStatus {
     INITIATED,
     FUNDS_HELD,

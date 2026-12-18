@@ -237,4 +237,24 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>openapi</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-maven-plugin</artifactId>
+            <version>1.5</version>
+            <configuration>
+              <apiDocsUrl>http://localhost:8081/v3/api-docs.yaml</apiDocsUrl>
+              <outputDir>${project.basedir}/docs/api</outputDir>
+              <outputFileName>openapi.yaml</outputFileName>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

@@ -1,7 +1,14 @@
 package com.paylink.reconciliation;
 
+import com.paylink.exceptions.ErrorResponse;
 import com.paylink.reconciliation.dto.SettlementReportResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -27,6 +34,7 @@ import org.springframework.web.multipart.MultipartFile;
 /** Admin and support endpoints for biller settlement reconciliation (FR-26). */
 @RestController
 @RequestMapping("/api/admin/reconciliation")
+@Tag(name = "Reconciliation")
 public class ReconciliationController {
 
   private final ReconciliationService reconciliationService;
@@ -45,12 +53,75 @@ public class ReconciliationController {
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   @PreAuthorize("hasAnyRole('ADMIN', 'SUPPORT')")
-  @Operation(summary = "Upload a settlement CSV and generate a reconciliation report")
+  @Operation(
+      summary = "Upload a settlement CSV and generate a reconciliation report",
+      description =
+          "Parses a settlement CSV (max 2MB) for the given biller and Africa/Cairo date, compares "
+              + "it against PayLink payments, and persists discrepancies (ADMIN or SUPPORT only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "201",
+        description = "Reconciliation report generated",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = SettlementReportResponse.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Empty file, invalid CSV header, or invalid billerId/date",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have ADMIN or SUPPORT role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Biller not found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "Settlement report already exists for this biller and date",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "413",
+        description = "Uploaded CSV file exceeds maximum allowed size (2MB)",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public SettlementReportResponse upload(
-      @RequestParam("billerId") UUID billerId,
-      @RequestParam("settlementDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+      @Parameter(
+              description = "Biller UUID",
+              example = "10000000-0000-0000-0000-000000000001")
+          @RequestParam("billerId")
+          UUID billerId,
+      @Parameter(description = "Settlement date (YYYY-MM-DD)", example = "2026-12-18")
+          @RequestParam("settlementDate")
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
           LocalDate settlementDate,
-      @RequestPart("file") MultipartFile file,
+      @Parameter(description = "Settlement CSV file (reference_code,amount,status)")
+          @RequestPart("file")
+          MultipartFile file,
       @AuthenticationPrincipal Jwt principal,
       Authentication authentication)
       throws IOException {
@@ -77,8 +148,54 @@ public class ReconciliationController {
   /** Fetches a reconciliation report and its discrepancies by id. */
   @GetMapping("/{id}")
   @PreAuthorize("hasAnyRole('ADMIN', 'SUPPORT')")
-  @Operation(summary = "Get a reconciliation report by id")
-  public SettlementReportResponse getById(@PathVariable UUID id) {
+  @Operation(
+      summary = "Get a reconciliation report by id",
+      description =
+          "Retrieves a persisted settlement reconciliation report and its discrepancies "
+              + "(ADMIN or SUPPORT only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Reconciliation report returned",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = SettlementReportResponse.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Invalid report UUID",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have ADMIN or SUPPORT role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Settlement report not found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
+  public SettlementReportResponse getById(
+      @Parameter(
+              description = "Reconciliation report UUID",
+              example = "8a2f1d10-1234-4567-89ab-000000000001")
+          @PathVariable
+          UUID id) {
     return SettlementReportResponse.from(reconciliationService.getReport(id), List.of());
   }
 

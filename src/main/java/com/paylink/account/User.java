@@ -84,7 +84,21 @@ public abstract class User {
     updatedAt = Instant.now();
   }
 
-    /** Response of POST /auth/register. Never exposes the password hash. */
-    public static record RegisterResponse(
-        UUID id, String fullName, Role role, VerificationLevel verificationLevel) {}
+  /** Response of POST /auth/register. Never exposes the password hash. */
+  @io.swagger.v3.oas.annotations.media.Schema(description = "Registered user summary")
+  public static record RegisterResponse(
+      @io.swagger.v3.oas.annotations.media.Schema(
+              description = "User UUID",
+              example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          UUID id,
+      @io.swagger.v3.oas.annotations.media.Schema(
+              description = "Full name",
+              example = "Test Customer")
+          String fullName,
+      @io.swagger.v3.oas.annotations.media.Schema(description = "Assigned role", example = "CUSTOMER")
+          Role role,
+      @io.swagger.v3.oas.annotations.media.Schema(
+              description = "Initial verification level",
+              example = "BASIC")
+          VerificationLevel verificationLevel) {}
 }
