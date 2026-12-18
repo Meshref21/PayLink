@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,6 +35,24 @@ public class SupportController {
   public PaymentHistoryResponse paymentHistory(
       @AuthenticationPrincipal Jwt principal, @PathVariable String referenceCode) {
     return supportService.paymentHistory(userIdFrom(principal), referenceCode);
+  }
+
+  /** FR-21 helper: resolves a customer or agent account by phone for block/unblock. */
+  @GetMapping("/accounts/by-phone/{phoneNumber}")
+  @Operation(summary = "Look up a customer or agent account by phone number (FR-21)")
+  public AccountLookupResponse lookupByPhone(@PathVariable String phoneNumber) {
+    return supportService.lookupByPhoneNumber(phoneNumber)
+        .map(user -> new AccountLookupResponse(
+            user.getId(), user.getFullName(), user.getPhoneNumber(),
+            user.getRole().name(), user.getStatus().name()))
+        .orElseThrow(() -> new ResponseStatusException(
+            HttpStatus.NOT_FOUND, "No account with phone number " + phoneNumber));
+  }
+
+  /** Response describing an account for the support console. */
+  public record AccountLookupResponse(
+          UUID accountId, String fullName, String phoneNumber, String role,
+          String accountStatus) {
   }
 
   @PostMapping("/accounts/{accountId}/block")

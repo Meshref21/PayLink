@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Comparator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +59,15 @@ public class BillerAdminService {
     auditRecorder.record(
         actor, "BILLER_CREATED", "Created biller " + code, "BILLER", saved.getId().toString());
     return mapper.toBillerResponse(saved);
+  }
+
+  /** All billers including disabled ones, for the admin console (FR-6). */
+  @Transactional(readOnly = true)
+  public List<BillerResponse> listAllBillers() {
+    return billers.findAll().stream()
+        .sorted(Comparator.comparing(Biller::getName))
+        .map(mapper::toBillerResponse)
+        .toList();
   }
 
   /** Updates an existing biller's name. */

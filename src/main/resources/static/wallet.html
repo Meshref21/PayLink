@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — wallet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink</h1>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section id="staffNotice" class="hidden">
+    <h2>Staff account</h2>
+    <p>
+      You are signed in as <b id="staffRole"></b>. Admin and support accounts
+      administer PayLink and <b>hold no wallet by design</b> — that is why the
+      wallet and payment pages are unavailable for this login.
+    </p>
+    <p class="hint">
+      To pay bills, sign in with a customer or agent account. Staff capabilities
+      (searching payments, blocking accounts, reconciliation) live in the
+      admin/support APIs documented in OpenAPI.
+    </p>
+  </section>
+
+  <section id="walletSection" class="hidden">
+    <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Wallet</h2>    <div class="balance">
+      <div>Available<br><b id="available">–</b></div>
+      <div>Held<br><b id="held">–</b></div>
+      <div>Currency<br><b id="currency">EGP</b></div>
+    </div>
+    <div class="row" style="margin-top:12px; align-items:end;">
+      <div style="flex:0 0 220px">
+        <label>Top-up amount (EGP)</label>
+        <input id="topupAmount" value="500.00">
+      </div>
+      <div style="flex:0">
+        <button class="primary" id="topupButton">Top up (simulated card)</button>
+      </div>
+    </div>
+    <div id="topupMsg" class="msg"></div>
+  </section>
+
+  <section id="historySection" class="hidden">
+    <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Transaction history</h2>
+    <p class="hint">
+      Every immutable ledger entry, newest first. A hold shows as one DEBIT on the
+      AVAILABLE bucket and one CREDIT on the HELD bucket — the money moved pockets,
+      nothing was charged yet.
+    </p>
+    <table>
+      <thead>
+        <tr><th>When (UTC)</th><th>Type</th><th>Bucket</th><th>Dir</th>
+            <th>Amount</th><th>Biller</th><th>Reference</th></tr>
+      </thead>
+      <tbody id="historyRows"></tbody>
+    </table>
+    <div id="historyMsg" class="msg"></div>
+    <button class="primary" id="refreshButton">Refresh</button>
+  </section>
+</main>
+
+<script src="js/common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("wallet");
+
+const topupButton = document.getElementById("topupButton");
+const refreshButton = document.getElementById("refreshButton");
+
+async function loadBalance() {
+  const balance = await PayLinkUI.api("/wallet/balance");
+  document.getElementById("available").textContent = balance.available;
+  document.getElementById("held").textContent = balance.held;
+  document.getElementById("currency").textContent = balance.currency;
+}
+
+async function loadHistory() {
+  const rows = await PayLinkUI.api("/wallet/transactions");
+  if (rows.length === 0) {
+    document.getElementById("historyRows").innerHTML =
+        '<tr><td colspan="6">No transactions yet — top up your wallet to get started.</td></tr>';
+    return;
+  }
+  document.getElementById("historyRows").innerHTML = rows.map(entry =>
+      "<tr><td>" + PayLinkUI.fmt(entry.createdAt) + "</td><td>" + entry.type +
+      "</td><td>" + (entry.balanceBucket || "") + "</td><td>" + entry.direction +
+      '</td><td class="num">' + entry.amount + " " + entry.currency + "</td><td>" +
+      (entry.billerName || "—") + "</td><td>" + (entry.referenceCode || "") +
+      "</td></tr>").join("");
+}
+
+topupButton.addEventListener("click", async () => {
+  try {
+    await PayLinkUI.busy(topupButton, (async () => {
+      const amount = document.getElementById("topupAmount").value.trim();
+      const body = await PayLinkUI.api("/wallet/topup", { method: "POST", body: JSON.stringify({
+        amount: amount, source: "simulated card" }) });
+      PayLinkUI.msg("topupMsg", "Top-up " + body.reference + " accepted. Available: "
+          + body.available);
+      await loadBalance();
+      await loadHistory();
+    })());
+  } catch (e) { PayLinkUI.msg("topupMsg", "Top-up failed: " + e.message, true); }
+});
+
+refreshButton.addEventListener("click", async () => {
+  try {
+    await PayLinkUI.busy(refreshButton, (async () => {
+      await loadBalance();
+      await loadHistory();
+    })());
+  } catch (e) { PayLinkUI.msg("historyMsg", "Refresh failed: " + e.message, true); }
+});
+
+if (PayLinkUI.isStaff()) {
+  document.getElementById("staffRole").textContent = PayLinkUI.role().toLowerCase();
+  document.getElementById("staffNotice").classList.remove("hidden");
+} else {
+  document.getElementById("walletSection").classList.remove("hidden");
+  document.getElementById("historySection").classList.remove("hidden");
+  loadBalance();
+  loadHistory();
+}
+</script>
+</body>
+</html>

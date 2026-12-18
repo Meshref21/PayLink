@@ -3,6 +3,7 @@ package com.paylink.wallet;
 import com.paylink.account.User;
 import com.paylink.exceptions.InsufficientFundsException;
 import com.paylink.shared.money.Money;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -65,6 +66,12 @@ public interface WalletService {
 
   /** Resolves the hold identifier associated with {@code paymentId}. */
   UUID holdIdForPayment(UUID paymentId);
+
+  /**
+   * Newest-first transaction history of one wallet: every ledger entry of every
+   * type and state, most recent first (FR-3).
+   */
+  List<LedgerEntry> history(UUID walletId);
 
   /**
    * Fails fast if the user is a staff role (ADMIN/SUPPORT): those accounts hold no

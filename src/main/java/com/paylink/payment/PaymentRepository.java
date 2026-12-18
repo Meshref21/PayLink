@@ -84,4 +84,7 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
       @Param("from") Instant from,
       @Param("to") Instant to,
       @Param("excludedStatuses") Collection<PaymentStatus> excludedStatuses);
+
+  /** All payments created in {@code [from, to)}; the daily report groups them (FR-28). */
+  List<Payment> findByCreatedAtBetweenOrderByCreatedAtAsc(Instant from, Instant to);
 }

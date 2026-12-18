@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — welcome</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink</h1>
+  <span id="whoami"></span>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <button id="logoutButton" class="hidden">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section id="noticeSection" class="hidden">
+    <h2>Session ended</h2>
+    <p id="noticeText"></p>
+  </section>
+
+  <section id="authSection">
+    <p class="tagline">Electricity, water and mobile top-ups — paid from one wallet.</p>
+    <div class="grid2">
+      <div>
+        <h2>Log in</h2>
+        <label>Phone number</label><input id="loginPhone" placeholder="01012345678">
+        <label>Password</label><input id="loginPassword" type="password">
+        <button class="primary" id="loginButton">Log in</button>
+        <div id="loginMsg" class="msg"></div>
+      </div>
+      <div>
+        <h2>Register (basic level)</h2>
+        <label>Full name</label><input id="regName">
+        <label>Phone number</label><input id="regPhone" placeholder="01012345678">
+        <label>Email</label><input id="regEmail" type="email">
+        <label>Password</label><input id="regPassword" type="password">
+        <label style="display:flex; gap:6px; align-items:center; margin-top:10px">
+          <input type="checkbox" id="regAgent" style="width:auto">
+          Register as agent (earns 40% commission on completed payments)
+        </label>
+        <div id="agentCodeWrap" class="hidden">
+          <label>Agent code</label><input id="regAgentCode" placeholder="AG-2026-001">
+        </div>
+        <button class="primary" id="registerButton">Create account</button>
+        <div id="registerMsg" class="msg"></div>
+      </div>
+    </div>
+    <p class="hint" style="margin-top:14px">
+      Customers and agents log in the same way and hold wallets. Admins and support
+      employees use their seeded accounts; staff accounts manage the system and hold
+      no wallet by design.
+    </p>
+  </section>
+
+  <section id="featuresSection" class="hidden">
+    <h2>What would you like to do?</h2>
+    <div class="grid2">
+      <div>
+        <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Your wallet</h2>
+        <p>Available and held balances, top up by simulated card, and your full
+           transaction history — every ledger entry, per bucket.</p>
+        <button class="primary" onclick="window.location='wallet.html'">Open wallet</button>
+      </div>
+      <div>
+        <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/><line x1="1" y1="15" x2="5" y2="15"/></svg>Pay a bill</h2>
+        <p>Bill inquiry with an amount / fee / total breakdown before you confirm,
+           payments through the biller adapters, async top-ups with callbacks.</p>
+        <button class="primary" onclick="window.location='pay.html'">Pay a bill</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="js/common.js"></script>
+<script>
+const expiredNotice = PayLinkUI.takeNotice();
+if (expiredNotice) {
+  document.getElementById("noticeSection").classList.remove("hidden");
+  document.getElementById("noticeText").textContent = expiredNotice;
+}
+
+if (PayLinkUI.token) {
+  document.getElementById("authSection").classList.add("hidden");
+  document.getElementById("featuresSection").classList.remove("hidden");
+  document.getElementById("logoutButton").classList.remove("hidden");
+  PayLinkUI.header("");
+} else {
+  document.querySelectorAll("[data-nav]").forEach(a => a.classList.add("hidden"));
+}
+
+document.getElementById("loginButton").addEventListener("click", async () => {
+  const button = document.getElementById("loginButton");
+  try {
+    await PayLinkUI.busy(button, (async () => {
+      const body = await PayLinkUI.api("/auth/login", { method: "POST", body: JSON.stringify({
+        phoneNumber: val("loginPhone"), password: val("loginPassword") }) });
+      PayLinkUI.token = body.token;
+      if (PayLinkUI.isStaff()) {
+        PayLinkUI.setNotice(
+            "Signed in as " + PayLinkUI.role().toLowerCase()
+            + ". Staff accounts don't hold wallets — see the note on the wallet page.");
+        window.location.replace("index.html");
+      } else {
+        window.location.replace("wallet.html");
+      }
+    })());
+  } catch (e) { PayLinkUI.msg("loginMsg", e.message, true); }
+});
+
+document.getElementById("regAgent").addEventListener("change", event => {
+  document.getElementById("agentCodeWrap").classList.toggle("hidden", !event.target.checked);
+});
+
+document.getElementById("registerButton").addEventListener("click", async () => {
+  const button = document.getElementById("registerButton");
+  try {
+    await PayLinkUI.busy(button, (async () => {
+      const body = {
+        fullName: val("regName"), phoneNumber: val("regPhone"),
+        email: val("regEmail"), password: val("regPassword") };
+      if (document.getElementById("regAgent").checked) {
+        body.agentCode = val("regAgentCode");
+        await PayLinkUI.api("/auth/register/agent", { method: "POST", body: JSON.stringify(body) });
+        PayLinkUI.msg("registerMsg",
+            "Agent account created — 40% commission on completed payments.");
+      } else {
+        await PayLinkUI.api("/auth/register", { method: "POST", body: JSON.stringify(body) });
+        PayLinkUI.msg("registerMsg",
+            "Account created at basic level. You can log in now.");
+      }
+    })());
+  } catch (e) { PayLinkUI.msg("registerMsg", e.message, true); }
+});
+
+function val(id) { return document.getElementById(id).value.trim(); }
+</script>
+</body>
+</html>

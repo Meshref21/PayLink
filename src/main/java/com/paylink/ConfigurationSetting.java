@@ -34,4 +34,9 @@ public class ConfigurationSetting {
     public String getDescription() {
         return description;
     }
+
+    /** Updates the value; the key and description are immutable. */
+    public void setValue(String value) {
+        this.value = value;
+    }
 }

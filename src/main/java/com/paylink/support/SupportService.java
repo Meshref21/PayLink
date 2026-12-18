@@ -33,6 +33,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -150,6 +151,12 @@ public class SupportService {
   @Transactional
   public AccountStatusResponse block(UUID supportId, UUID accountId, String reason) {
     return updateAccountStatus(supportId, accountId, AccountStatus.BLOCKED, reason);
+  }
+
+  /** FR-21 helper: resolves a customer or agent account by phone for the support UI. */
+  @Transactional(readOnly = true)
+  public Optional<User> lookupByPhoneNumber(String phoneNumber) {
+    return users.findByPhoneNumber(phoneNumber);
   }
 
   @Transactional
