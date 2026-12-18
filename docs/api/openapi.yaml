@@ -1,0 +1,2472 @@
+openapi: 3.1.0
+info:
+  title: PayLink API
+  description: "PayLink bill-payment and wallet backend (EGP). Supports customer and\
+    \ agent registration, JWT authentication, ledger-backed EGP wallets, biller catalog\
+    \ management, bill inquiries, idempotent bill payments with hold/capture semantics,\
+    \ asynchronous TopUpNet callbacks, refund requests, support operations, and settlement\
+    \ reconciliation."
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  version: 1.0.0
+servers:
+- url: /
+  description: PayLink API server
+security:
+- bearerAuth: []
+tags:
+- name: Accounts and Wallet
+  description: "Registration, login, wallet balance, top-ups, and account status"
+- name: Biller Catalog
+  description: Active biller discovery and admin catalog management
+- name: Payments
+  description: "Bill inquiries, idempotent bill payments, retries, refunds, and history"
+- name: Biller Integration
+  description: External biller webhook callbacks (TopUpNet)
+- name: Fees
+  description: "Service fee rules (fixed, percentage, tiered, and promotions)"
+- name: Notifications
+  description: Asynchronous payment status notifications and outbox delivery
+- name: Fraud
+  description: "Pre-payment checks: blocked accounts, payment limits, daily limits,\
+    \ and velocity"
+- name: Reconciliation
+  description: Settlement CSV upload and discrepancy reporting
+paths:
+  /api/admin/services/{id}:
+    put:
+      tags:
+      - Biller Catalog
+      summary: Update a biller service
+      description: Updates service type and EGP min/max limits (ADMIN only).
+      operationId: updateService
+      parameters:
+      - name: id
+        in: path
+        description: Service UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 20000000-0000-0000-0000-000000000001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateServiceRequest"
+        required: true
+      responses:
+        "200":
+          description: Service updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          description: Validation error or minAmount > maxAmount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Service not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/services/{id}/input-fields:
+    put:
+      tags:
+      - Biller Catalog
+      summary: Add or edit input fields of a service
+      description: Upserts service input fields matched by unique field name (ADMIN
+        only).
+      operationId: updateInputFields
+      parameters:
+      - name: id
+        in: path
+        description: Service UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 20000000-0000-0000-0000-000000000001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/InputFieldRequest"
+        required: true
+      responses:
+        "200":
+          description: Input fields updated
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InputFieldResponse"
+        "400":
+          description: Validation error or duplicate field name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Service not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/billers/{id}:
+    put:
+      tags:
+      - Biller Catalog
+      summary: Update a biller
+      description: Updates the display name of an existing biller (ADMIN only).
+      operationId: updateBiller
+      parameters:
+      - name: id
+        in: path
+        description: Biller UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 10000000-0000-0000-0000-000000000001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBillerRequest"
+        required: true
+      responses:
+        "200":
+          description: Biller updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillerResponse"
+        "400":
+          description: Validation error or invalid UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Biller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /wallet/topup:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Top up wallet balance
+      description: Credits a positive EGP amount to the caller's available balance
+        via a TOP_UP ledger entry. Blocked accounts are rejected.
+      operationId: topUp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TopUpRequest"
+        required: true
+      responses:
+        "201":
+          description: Wallet topped up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopUpResponse"
+        "400":
+          description: Non-positive amount or blocked account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role is not CUSTOMER or AGENT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Wallet not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /auth/register:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Register a customer account
+      description: Creates a customer account with BASIC verification level and an
+        active EGP wallet.
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        required: true
+      responses:
+        "201":
+          description: Customer registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        "400":
+          description: Invalid or malformed request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Phone number or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  /auth/register/agent:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Register an agent account
+      description: Creates an agent account with an agent code and an active EGP wallet.
+      operationId: registerAgent
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentRegisterRequest"
+        required: true
+      responses:
+        "201":
+          description: Agent registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        "400":
+          description: Invalid or malformed request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "Phone number, email, or agentCode already exists"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  /auth/login:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Log in with phone number and password
+      description: Validates credentials and returns an HS256 JWT bearer token.
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          description: Malformed request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unknown phone number or wrong password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  /api/support/refund-requests/{requestId}/reject:
+    post:
+      tags:
+      - Payments
+      summary: Reject a refund request
+      description: Rejects a PENDING refund request; the payment remains COMPLETED
+        (SUPPORT only).
+      operationId: rejectRefundRequest
+      parameters:
+      - name: requestId
+        in: path
+        description: Refund request UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 4c2d5e10-8a11-4b21-9b1c-000000000001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRefundRequest"
+      responses:
+        "200":
+          description: Refund request rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundRequestResponse"
+        "400":
+          description: Request not PENDING or invalid note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/support/refund-requests/{requestId}/approve:
+    post:
+      tags:
+      - Payments
+      summary: Approve a refund request
+      description: "Approves a PENDING refund request, credits the total back to the\
+        \ customer's wallet, and transitions the payment from COMPLETED to REFUNDED\
+        \ (SUPPORT only)."
+      operationId: approveRefundRequest
+      parameters:
+      - name: requestId
+        in: path
+        description: Refund request UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 4c2d5e10-8a11-4b21-9b1c-000000000001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRefundRequest"
+      responses:
+        "200":
+          description: Refund request approved and wallet credited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundRequestResponse"
+        "400":
+          description: "Request not PENDING, payment not COMPLETED, or invalid note"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Payment not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/support/accounts/{accountId}/unblock:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Unblock a customer or agent account
+      description: Restores a customer or agent account status to ACTIVE and writes
+        an audit entry (SUPPORT only).
+      operationId: unblock
+      parameters:
+      - name: accountId
+        in: path
+        description: Customer or agent account UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportActionRequest"
+        required: true
+      responses:
+        "200":
+          description: Account unblocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountStatusResponse"
+        "400":
+          description: Blank/overlong reason or invalid account UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller lacks SUPPORT role or target account is ADMIN/SUPPORT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Target account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/support/accounts/{accountId}/block:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Block a customer or agent account
+      description: Sets a customer or agent account status to BLOCKED and writes an
+        audit entry (SUPPORT only).
+      operationId: block
+      parameters:
+      - name: accountId
+        in: path
+        description: Customer or agent account UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportActionRequest"
+        required: true
+      responses:
+        "200":
+          description: Account blocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountStatusResponse"
+        "400":
+          description: Blank/overlong reason or invalid account UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller lacks SUPPORT role or target account is ADMIN/SUPPORT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Target account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/payments:
+    post:
+      tags:
+      - Payments
+      summary: Pay a bill from wallet
+      description: "Executes a bill payment from the caller's EGP wallet with fraud/limit\
+        \ checks (min 5.00 EGP, max 10000.00 EGP; daily limit 5000.00 BASIC / 30000.00\
+        \ VERIFIED; velocity max 5 payments per 60s), wallet hold placement, and biller\
+        \ execution. Repeating the same Idempotency-Key with the same payload returns\
+        \ the original result without a second charge; reusing it with a different\
+        \ payload or while in-flight returns 409. If the biller times out (>10s),\
+        \ returns HTTP 201 with state=UNKNOWN and message=\"Payment is being processed\"\
+        \ (hold stays active)."
+      operationId: pay
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        description: "Unique client key guaranteeing at-most-once execution for identical\
+          \ payloads (if omitted, the server generates an internal non-replayable\
+          \ key)."
+        required: true
+        schema:
+          type: string
+        example: pay-1234567890-001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+        required: true
+      responses:
+        "201":
+          description: "Payment processed (returns COMPLETED, SENT_TO_BILLER for async\
+            \ top-ups, REFUNDED if biller refused, or UNKNOWN with \"Payment is being\
+            \ processed\" on timeout; idempotent replays return the original result)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+              examples:
+                Completed payment:
+                  description: Completed payment
+                  value:
+                    paymentId: 7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+                    referenceCode: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+                    billerCode: ELECTROCO
+                    serviceType: ELECTRICITY
+                    amount: "250.50"
+                    fee: "2.50"
+                    total: "253.00"
+                    currency: EGP
+                    state: COMPLETED
+                    createdAt: 2026-12-18T12:00:00Z
+                Biller timeout (Unknown):
+                  description: Biller timeout (Unknown)
+                  value:
+                    paymentId: 8e1d3b55-6c2a-4d83-9d4e-1234567890cd
+                    referenceCode: PAY-8e1d3b55-6c2a-4d83-9d4e-1234567890cd
+                    billerCode: TOPUP_NET
+                    serviceType: MOBILE_TOPUP
+                    amount: "50.00"
+                    fee: "1.00"
+                    total: "51.00"
+                    currency: EGP
+                    state: UNKNOWN
+                    createdAt: 2026-12-18T12:01:00Z
+                    message: Payment is being processed
+        "400":
+          description: "Validation error, invalid input fields, fraud/limit check\
+            \ rejection (min 5.00 / max 10000.00 EGP, daily limit, velocity), or amount\
+            \ mismatch"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role is not CUSTOMER or AGENT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "Service, biller, or wallet not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Idempotency-Key conflict (reused with different parameters
+            or request still in progress)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Insufficient available wallet balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/payments/{paymentId}/refund-requests:
+    get:
+      tags:
+      - Payments
+      summary: List refund requests for a payment
+      description: "Returns the caller's refund requests for a payment, newest first."
+      operationId: listPaymentRefundRequests
+      parameters:
+      - name: paymentId
+        in: path
+        description: Payment UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+      responses:
+        "200":
+          description: Refund requests returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefundRequestResponse"
+        "400":
+          description: Invalid payment UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role not permitted or payment belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Payment not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      tags:
+      - Payments
+      summary: Request a refund of a completed payment
+      description: Creates a PENDING refund request on a COMPLETED payment owned by
+        the caller. A Support Employee must approve it before funds return to the
+        wallet.
+      operationId: createPaymentRefundRequest
+      parameters:
+      - name: paymentId
+        in: path
+        description: Payment UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRefundRequestRequest"
+        required: true
+      responses:
+        "201":
+          description: Refund request created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundRequestResponse"
+        "400":
+          description: "Invalid reason, payment not in COMPLETED state, or pending\
+            \ request already exists"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role not permitted or payment belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Payment not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/payments/inquire:
+    post:
+      tags:
+      - Payments
+      summary: "Inquire bill amount, service fee, and total"
+      description: "Queries the external biller for bill amount due (or uses requested\
+        \ top-up amount), computes the EGP service fee, and returns the total before\
+        \ payment."
+      operationId: inquire
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInquiryRequest"
+        required: true
+      responses:
+        "200":
+          description: Inquiry succeeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillInquiryResponse"
+        "400":
+          description: "Invalid/missing input fields, blocked account, biller unavailable,\
+            \ or bill already paid"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role is not CUSTOMER or AGENT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Service or biller not found or inactive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/callbacks/topupnet:
+    post:
+      tags:
+      - Biller Integration
+      summary: Handle asynchronous TopUpNet payment callback
+      description: "Public webhook called by TopUpNet with SUCCESS or FAILED outcome.\
+        \ Processed under a pessimistic row lock: duplicate callbacks for already\
+        \ COMPLETED, FAILED, or REFUNDED payments are ignored, logged, and acknowledged\
+        \ with HTTP 200 and result=DUPLICATE_IGNORED."
+      operationId: handleTopUpNetCallback
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TopUpNetCallbackRequest"
+        required: true
+      responses:
+        "200":
+          description: Callback processed or duplicate ignored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopUpNetCallbackResponse"
+              examples:
+                Processed callback:
+                  description: Processed callback
+                  value:
+                    result: PROCESSED
+                    referenceId: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+                    paymentStatus: COMPLETED
+                Duplicate ignored:
+                  description: Duplicate ignored
+                  value:
+                    result: DUPLICATE_IGNORED
+                    referenceId: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+                    paymentStatus: COMPLETED
+        "400":
+          description: Blank referenceId or unsupported callback status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Payment or wallet hold not found for referenceId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Illegal payment state transition for callback
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
+  /api/admin/reconciliation:
+    post:
+      tags:
+      - Reconciliation
+      summary: Upload a settlement CSV and generate a reconciliation report
+      description: "Parses a settlement CSV (max 2MB) for the given biller and Africa/Cairo\
+        \ date, compares it against PayLink payments, and persists discrepancies (ADMIN\
+        \ or SUPPORT only)."
+      operationId: upload
+      parameters:
+      - name: billerId
+        in: query
+        description: Biller UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 10000000-0000-0000-0000-000000000001
+      - name: settlementDate
+        in: query
+        description: Settlement date (YYYY-MM-DD)
+        required: true
+        schema:
+          type: string
+          format: date
+        example: 2026-12-18
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: "Settlement CSV file (reference_code,amount,status)"
+              required:
+              - file
+      responses:
+        "201":
+          description: Reconciliation report generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementReportResponse"
+        "400":
+          description: "Empty file, invalid CSV header, or invalid billerId/date"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN or SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Biller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Settlement report already exists for this biller and date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Uploaded CSV file exceeds maximum allowed size (2MB)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/billers:
+    post:
+      tags:
+      - Biller Catalog
+      summary: Create a biller
+      description: Creates a new active biller with a unique code (ADMIN only).
+      operationId: createBiller
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBillerRequest"
+        required: true
+      responses:
+        "201":
+          description: Biller created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillerResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Biller code already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/billers/{id}/services:
+    post:
+      tags:
+      - Biller Catalog
+      summary: Add a service under a biller
+      description: Creates a new service with positive minAmount <= maxAmount in EGP
+        (ADMIN only).
+      operationId: addService
+      parameters:
+      - name: id
+        in: path
+        description: Biller UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 10000000-0000-0000-0000-000000000001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateServiceRequest"
+        required: true
+      responses:
+        "201":
+          description: Service created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          description: Validation error or minAmount > maxAmount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Biller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/services/{id}/enable:
+    patch:
+      tags:
+      - Biller Catalog
+      summary: Enable a biller service
+      description: Re-enables a disabled biller service (ADMIN only).
+      operationId: enableService
+      parameters:
+      - name: id
+        in: path
+        description: Service UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 20000000-0000-0000-0000-000000000001
+      responses:
+        "200":
+          description: Service enabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          description: Invalid UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Service not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/services/{id}/disable:
+    patch:
+      tags:
+      - Biller Catalog
+      summary: Disable a biller service
+      description: Soft-disables a biller service (ADMIN only).
+      operationId: disableService
+      parameters:
+      - name: id
+        in: path
+        description: Service UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 20000000-0000-0000-0000-000000000001
+      responses:
+        "200":
+          description: Service disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          description: Invalid UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Service not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/billers/{id}/enable:
+    patch:
+      tags:
+      - Biller Catalog
+      summary: Enable a biller
+      description: Re-enables a disabled biller (ADMIN only).
+      operationId: enableBiller
+      parameters:
+      - name: id
+        in: path
+        description: Biller UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 10000000-0000-0000-0000-000000000001
+      responses:
+        "200":
+          description: Biller enabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillerResponse"
+        "400":
+          description: Invalid UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Biller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/billers/{id}/disable:
+    patch:
+      tags:
+      - Biller Catalog
+      summary: Disable a biller
+      description: Soft-disables a biller so it is hidden from customers (ADMIN only).
+      operationId: disableBiller
+      parameters:
+      - name: id
+        in: path
+        description: Biller UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 10000000-0000-0000-0000-000000000001
+      responses:
+        "200":
+          description: Biller disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillerResponse"
+        "400":
+          description: Invalid UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Biller not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /wallet/balance:
+    get:
+      tags:
+      - Accounts and Wallet
+      summary: Get wallet balance
+      description: Returns available and held EGP balances derived from the ledger
+        (CUSTOMER/AGENT only).
+      operationId: balance
+      responses:
+        "200":
+          description: Wallet balance retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalanceResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role is not CUSTOMER or AGENT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Wallet not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/support/refund-requests:
+    get:
+      tags:
+      - Payments
+      summary: List refund requests
+      description: "Lists customer refund requests oldest-first, optionally filtered\
+        \ by status (SUPPORT only)."
+      operationId: listSupportRefundRequests
+      parameters:
+      - name: status
+        in: query
+        description: Optional status filter
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
+        example: PENDING
+      responses:
+        "200":
+          description: Refund requests returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefundRequestResponse"
+        "400":
+          description: Invalid status query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/support/payments/{referenceCode}:
+    get:
+      tags:
+      - Payments
+      summary: Search payment reference and view its history
+      description: "Returns payment details plus chronological status transitions,\
+        \ ledger movements, notifications, and audit events (SUPPORT only)."
+      operationId: paymentHistory
+      parameters:
+      - name: referenceCode
+        in: path
+        description: Payment reference code
+        required: true
+        schema:
+          type: string
+        example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+      responses:
+        "200":
+          description: Payment history returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentHistoryResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Payment reference not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/billers:
+    get:
+      tags:
+      - Biller Catalog
+      summary: List active billers
+      description: Returns all active billers visible to authenticated users.
+      operationId: listActiveBillers
+      responses:
+        "200":
+          description: Active billers returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillerResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/billers/{id}/services:
+    get:
+      tags:
+      - Biller Catalog
+      summary: List active services and input fields for a biller
+      description: "Returns active services, min/max EGP limits, and required input\
+        \ fields for an active biller."
+      operationId: listActiveServices
+      parameters:
+      - name: id
+        in: path
+        description: Biller UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 10000000-0000-0000-0000-000000000001
+      responses:
+        "200":
+          description: Active services returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          description: Invalid biller UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Biller not found or inactive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/reconciliation/{id}:
+    get:
+      tags:
+      - Reconciliation
+      summary: Get a reconciliation report by id
+      description: Retrieves a persisted settlement reconciliation report and its
+        discrepancies (ADMIN or SUPPORT only).
+      operationId: getById
+      parameters:
+      - name: id
+        in: path
+        description: Reconciliation report UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 8a2f1d10-1234-4567-89ab-000000000001
+      responses:
+        "200":
+          description: Reconciliation report returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementReportResponse"
+        "400":
+          description: Invalid report UUID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN or SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Settlement report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    UpdateServiceRequest:
+      type: object
+      description: Request payload to update an existing biller service
+      properties:
+        type:
+          type: string
+          description: Updated service type name
+          example: ELECTRICITY
+          minLength: 1
+        minAmount:
+          type: number
+          description: "Minimum allowed payment amount (EGP, exact decimal, 2 places;\
+            \ <= maxAmount)"
+          example: 5.0
+        maxAmount:
+          type: number
+          description: "Maximum allowed payment amount (EGP, exact decimal, 2 places;\
+            \ >= minAmount)"
+          example: 10000.0
+      required:
+      - maxAmount
+      - minAmount
+      - type
+    InputFieldResponse:
+      type: object
+      description: Service input field metadata
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Input field UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        name:
+          type: string
+          description: Field key
+          example: meterNumber
+        type:
+          type: string
+          description: Field type
+          example: TEXT
+        required:
+          type: boolean
+          description: Whether the field is required
+          example: true
+        validationPattern:
+          type: string
+          description: Optional regex validation pattern
+          example: "^[0-9]{8,12}$"
+    ServiceResponse:
+      type: object
+      description: Biller service configuration and required input fields
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Service UUID
+          example: 20000000-0000-0000-0000-000000000001
+        billerId:
+          type: string
+          format: uuid
+          description: Parent biller UUID
+          example: 10000000-0000-0000-0000-000000000001
+        type:
+          type: string
+          description: Service type
+          example: ELECTRICITY
+        minAmount:
+          type: number
+          description: "Minimum payment amount (EGP, exact decimal, 2 places)"
+          example: 5.0
+        maxAmount:
+          type: number
+          description: "Maximum payment amount (EGP, exact decimal, 2 places)"
+          example: 10000.0
+        active:
+          type: boolean
+          description: Whether the service is active
+          example: true
+        inputFields:
+          type: array
+          description: Input fields required when inquiring/paying this service
+          items:
+            $ref: "#/components/schemas/InputFieldResponse"
+    Error:
+      type: object
+      description: Standard error payload returned on 4xx responses
+      properties:
+        error:
+          type: string
+          description: Human-readable description of the error
+          example: Payment amount 3.00 EGP is below the minimum of 5.00 EGP per payment
+    InputFieldRequest:
+      type: object
+      description: Service input field definition
+      properties:
+        name:
+          type: string
+          description: Field key sent in inputFields map
+          example: meterNumber
+          minLength: 1
+        type:
+          type: string
+          description: "Input field data type (e.g. TEXT, PHONE)"
+          example: TEXT
+          minLength: 1
+        required:
+          type: boolean
+          description: Whether the field is required
+          example: true
+        validationPattern:
+          type: string
+          description: Optional regex validation pattern
+          example: "^[0-9]{8,12}$"
+      required:
+      - name
+      - required
+      - type
+    UpdateBillerRequest:
+      type: object
+      description: Request payload to update a biller display name
+      properties:
+        name:
+          type: string
+          description: Updated display name
+          example: ElectroCo Egypt
+          minLength: 1
+      required:
+      - name
+    BillerResponse:
+      type: object
+      description: Biller catalog entry
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Biller UUID
+          example: 10000000-0000-0000-0000-000000000001
+        name:
+          type: string
+          description: Display name
+          example: ElectroCo
+        code:
+          type: string
+          description: Unique uppercase biller code
+          example: ELECTROCO
+        active:
+          type: boolean
+          description: Whether the biller is active and visible
+          example: true
+    TopUpRequest:
+      type: object
+      description: Wallet top-up request payload
+      properties:
+        amount:
+          type: number
+          description: "Positive top-up amount (EGP, exact decimal, 2 places)"
+          example: 1000.0
+        source:
+          type: string
+          description: "Funding source label (e.g. card, bank_transfer, cash)"
+          example: card
+    TopUpResponse:
+      type: object
+      description: Wallet top-up confirmation
+      properties:
+        referenceCode:
+          type: string
+          description: Ledger entry reference code
+          example: LE-3fa85f64-5717-4562-b3fc-2c963f66afa6
+        amount:
+          type: number
+          description: "Topped-up amount (EGP, exact decimal, 2 places)"
+          example: 1000.0
+        newBalance:
+          type: number
+          description: "Resulting available wallet balance (EGP, exact decimal, 2\
+            \ places)"
+          example: 1000.0
+    RegisterRequest:
+      type: object
+      description: Customer registration request
+      properties:
+        fullName:
+          type: string
+          description: Customer full name
+          example: Test Customer
+        phoneNumber:
+          type: string
+          description: Unique Egyptian mobile phone number
+          example: "01000000000"
+        email:
+          type: string
+          description: Optional unique email address
+          example: customer@example.com
+        password:
+          type: string
+          description: Plaintext password (hashed at rest)
+          example: Strong-pass-123
+    RegisterResponse:
+      type: object
+      description: Registered user summary
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: User UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        fullName:
+          type: string
+          description: Full name
+          example: Test Customer
+        role:
+          type: string
+          description: Assigned role
+          enum:
+          - CUSTOMER
+          - AGENT
+          - ADMIN
+          - SUPPORT
+          example: CUSTOMER
+        verificationLevel:
+          type: string
+          description: Initial verification level
+          enum:
+          - BASIC
+          - VERIFIED
+          example: BASIC
+    AgentRegisterRequest:
+      type: object
+      description: Agent registration request
+      properties:
+        fullName:
+          type: string
+          description: Agent full name
+          example: Test Agent
+        phoneNumber:
+          type: string
+          description: Unique phone number
+          example: "01000000002"
+        email:
+          type: string
+          description: Optional unique email address
+          example: agent@example.com
+        password:
+          type: string
+          description: Plaintext password
+          example: Strong-pass-123
+        agentCode:
+          type: string
+          description: Unique agent code
+          example: AG-TEST-01
+    LoginRequest:
+      type: object
+      description: Login credentials
+      properties:
+        phoneNumber:
+          type: string
+          description: Registered phone number
+          example: "01000000000"
+        password:
+          type: string
+          description: Account password
+          example: Strong-pass-123
+    LoginResponse:
+      type: object
+      description: Authenticated session token and user summary
+      properties:
+        token:
+          type: string
+          description: HS256 signed JWT bearer token
+          example: eyJhbGciOiJIUzI1NiJ9...
+        userId:
+          type: string
+          format: uuid
+          description: User UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        role:
+          type: string
+          description: User role
+          enum:
+          - CUSTOMER
+          - AGENT
+          - ADMIN
+          - SUPPORT
+          example: CUSTOMER
+        verificationLevel:
+          type: string
+          description: Account verification level
+          enum:
+          - BASIC
+          - VERIFIED
+          example: BASIC
+    ReviewRefundRequest:
+      type: object
+      description: Optional review note when approving or rejecting a refund request
+      properties:
+        note:
+          type: string
+          description: Optional support review note (max 500 characters)
+          example: Approved after confirming reversal with biller
+          maxLength: 500
+          minLength: 0
+    RefundRequestResponse:
+      type: object
+      description: Refund request details and review status
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Refund request UUID
+          example: 4c2d5e10-8a11-4b21-9b1c-000000000001
+        paymentId:
+          type: string
+          format: uuid
+          description: Target payment UUID
+          example: 7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        referenceCode:
+          type: string
+          description: Payment reference code
+          example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        customerId:
+          type: string
+          format: uuid
+          description: Customer user UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        reason:
+          type: string
+          description: Customer-submitted reason
+          example: Paid wrong meter number
+        status:
+          type: string
+          description: Current refund request status
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
+          example: PENDING
+        requestedAt:
+          type: string
+          format: date-time
+          description: Submission timestamp
+          example: 2026-12-18T12:05:00Z
+        reviewedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: Support employee UUID who reviewed the request
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        reviewedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Review timestamp
+          example: 2026-12-18T12:15:00Z
+        reviewNote:
+          type:
+          - string
+          - "null"
+          description: Optional support review note
+          example: Verified with biller
+    SupportActionRequest:
+      type: object
+      description: Reason for blocking or unblocking an account
+      properties:
+        reason:
+          type: string
+          description: Mandatory audit reason (1-255 characters)
+          example: Customer requested temporary account lock
+          maxLength: 255
+          minLength: 0
+      required:
+      - reason
+    AccountStatusResponse:
+      type: object
+      description: Updated customer or agent account status
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Target user UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        status:
+          type: string
+          description: New account status
+          enum:
+          - ACTIVE
+          - BLOCKED
+          example: BLOCKED
+    CreatePaymentRequest:
+      type: object
+      description: "Bill payment request payload (EGP, min 5.00, max 10000.00)"
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+          description: Target biller service UUID
+          example: 20000000-0000-0000-0000-000000000001
+        amount:
+          type: number
+          description: "Bill amount (EGP, exact decimal, 2 places; min 5.00, max 10000.00)"
+          example: 250.5
+        inputFields:
+          type: object
+          additionalProperties:
+            type: string
+          description: Service-specific input fields (e.g. meterNumber or phone_number)
+          example:
+            meterNumber: "1234567890"
+          minProperties: 1
+      required:
+      - amount
+      - inputFields
+      - serviceId
+    PaymentResponse:
+      type: object
+      description: Payment execution result and current lifecycle state
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+          description: Unique payment UUID
+          example: 7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        referenceCode:
+          type: string
+          description: Human-readable payment reference code
+          example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        billerCode:
+          type: string
+          description: Biller code
+          example: ELECTROCO
+        serviceType:
+          type: string
+          description: Service type
+          example: ELECTRICITY
+        amount:
+          type: number
+          description: "Principal bill amount (EGP, exact decimal, 2 places)"
+          example: 250.5
+        fee:
+          type: number
+          description: "Service fee (EGP, exact decimal, 2 places)"
+          example: 2.5
+        total:
+          type: number
+          description: "Total debited/held (amount + fee) (EGP, exact decimal, 2 places)"
+          example: 253.0
+        currency:
+          type: string
+          description: ISO-4217 currency code
+          example: EGP
+        state:
+          type: string
+          description: Current payment lifecycle state
+          enum:
+          - INITIATED
+          - FUNDS_HELD
+          - SENT_TO_BILLER
+          - COMPLETED
+          - FAILED
+          - UNKNOWN
+          - REJECTED
+          - REFUNDED
+          example: COMPLETED
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC creation timestamp
+          example: 2026-12-18T12:00:00Z
+        message:
+          type:
+          - string
+          - "null"
+          description: Optional status message (e.g. "Payment is being processed"
+            when state is UNKNOWN)
+          example: Payment is being processed
+    CreateRefundRequestRequest:
+      type: object
+      description: Customer refund request payload
+      properties:
+        reason:
+          type: string
+          description: Reason for requesting a refund (1-500 characters)
+          example: Duplicate payment submitted for the wrong meter
+          maxLength: 500
+          minLength: 0
+      required:
+      - reason
+    BillInquiryRequest:
+      type: object
+      description: Bill inquiry request payload
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+          description: Target biller service UUID
+          example: 20000000-0000-0000-0000-000000000001
+        amount:
+          type:
+          - number
+          - "null"
+          description: "Optional inquiry amount (EGP, exact decimal, 2 places). Required\
+            \ for top-up services; optional when the biller returns the amount due."
+          example: 100.0
+        inputFields:
+          type: object
+          additionalProperties:
+            type: string
+          description: Service-specific input fields (e.g. meterNumber or phone_number)
+          example:
+            meterNumber: "1234567890"
+          minProperties: 1
+      required:
+      - inputFields
+      - serviceId
+    BillInquiryResponse:
+      type: object
+      description: "Bill inquiry breakdown showing principal, service fee, and total\
+        \ in EGP"
+      properties:
+        inquiryId:
+          type: string
+          format: uuid
+          description: Persisted inquiry identifier
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        billerCode:
+          type: string
+          description: Biller code
+          example: ELECTROCO
+        serviceType:
+          type: string
+          description: Service type
+          example: ELECTRICITY
+        amount:
+          type: number
+          description: "Bill principal amount (EGP, exact decimal, 2 places)"
+          example: 250.5
+        fee:
+          type: number
+          description: "Calculated service fee (EGP, exact decimal, 2 places)"
+          example: 2.5
+        total:
+          type: number
+          description: "Total amount to be held/charged (amount + fee) (EGP, exact\
+            \ decimal, 2 places)"
+          example: 253.0
+        currency:
+          type: string
+          description: ISO-4217 currency code
+          example: EGP
+        billerStatus:
+          type: string
+          description: Status returned by the external biller
+          example: UNPAID
+        message:
+          type:
+          - string
+          - "null"
+          description: Optional message from the external biller
+          example: Bill ready for payment
+    TopUpNetCallbackRequest:
+      type: object
+      description: Asynchronous TopUpNet payment result webhook payload
+      properties:
+        referenceId:
+          type: string
+          description: PayLink payment referenceCode sent to TopUpNet
+          example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+          minLength: 1
+        transactionId:
+          type: string
+          description: External TopUpNet transaction ID
+          example: TUN-TX-001
+        status:
+          type: string
+          description: TopUpNet outcome status
+          enum:
+          - SUCCESS
+          - FAILED
+          example: SUCCESS
+          minLength: 1
+        message:
+          type: string
+          description: Optional status or failure message from TopUpNet
+          example: Top-up delivered
+      required:
+      - referenceId
+      - status
+    TopUpNetCallbackResponse:
+      type: object
+      description: TopUpNet callback processing acknowledgement
+      properties:
+        result:
+          type: string
+          description: Processing outcome
+          enum:
+          - PROCESSED
+          - DUPLICATE_IGNORED
+          example: PROCESSED
+        referenceId:
+          type: string
+          description: Payment referenceCode
+          example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        paymentStatus:
+          type: string
+          description: Resulting payment lifecycle state
+          enum:
+          - INITIATED
+          - FUNDS_HELD
+          - SENT_TO_BILLER
+          - COMPLETED
+          - FAILED
+          - UNKNOWN
+          - REJECTED
+          - REFUNDED
+          example: COMPLETED
+    DiscrepancyResponse:
+      type: object
+      description: Single reconciliation discrepancy between PayLink and biller settlement
+        CSV
+      properties:
+        referenceCode:
+          type: string
+          description: Payment reference code
+          example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        kind:
+          type: string
+          description: Discrepancy category
+          enum:
+          - MISSING_ON_BILLER
+          - MISSING_ON_PAYLINK
+          - STATUS_MISMATCH
+          - AMOUNT_MISMATCH
+          example: AMOUNT_MISMATCH
+        paylinkValue:
+          type: string
+          description: PayLink side state/amount
+          example: COMPLETED 250.50
+        settlementValue:
+          type: string
+          description: Settlement CSV side state/amount
+          example: PAID 250.00
+        details:
+          type: string
+          description: Human-readable discrepancy summary
+          example: "Amount mismatch: PayLink=COMPLETED 250.50, file=PAID 250.00"
+        resolved:
+          type: boolean
+          description: Whether the discrepancy has been resolved
+          example: false
+    SettlementReportResponse:
+      type: object
+      description: Biller settlement reconciliation report
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Report UUID
+          example: 8a2f1d10-1234-4567-89ab-000000000001
+        billerId:
+          type: string
+          format: uuid
+          description: Biller UUID
+          example: 10000000-0000-0000-0000-000000000001
+        settlementDate:
+          type: string
+          format: date
+          description: Settlement date (Africa/Cairo)
+          example: 2026-12-18
+        createdAt:
+          type: string
+          format: date-time
+          description: Report generation timestamp
+          example: 2026-12-18T23:59:00Z
+        paylinkCount:
+          type: integer
+          format: int32
+          description: Number of PayLink payments in window
+          example: 10
+        settlementCount:
+          type: integer
+          format: int32
+          description: Number of parsed rows in settlement CSV
+          example: 10
+        discrepancyCount:
+          type: integer
+          format: int32
+          description: Number of detected discrepancies
+          example: 1
+        discrepancies:
+          type: array
+          description: Detected discrepancies
+          items:
+            $ref: "#/components/schemas/DiscrepancyResponse"
+        parseErrors:
+          type: array
+          description: Non-fatal row-level CSV parse errors
+          items:
+            type: string
+    CreateBillerRequest:
+      type: object
+      description: Request payload to create a new biller
+      properties:
+        name:
+          type: string
+          description: Display name
+          example: GasCo
+          minLength: 1
+        code:
+          type: string
+          description: Unique biller code
+          example: GASCO
+          minLength: 1
+      required:
+      - code
+      - name
+    CreateServiceRequest:
+      type: object
+      description: Request payload to create a biller service
+      properties:
+        type:
+          type: string
+          description: Service type name
+          example: ELECTRICITY
+          minLength: 1
+        minAmount:
+          type: number
+          description: "Minimum allowed payment amount (EGP, exact decimal, 2 places;\
+            \ <= maxAmount)"
+          example: 5.0
+        maxAmount:
+          type: number
+          description: "Maximum allowed payment amount (EGP, exact decimal, 2 places;\
+            \ >= minAmount)"
+          example: 10000.0
+      required:
+      - maxAmount
+      - minAmount
+      - type
+    BalanceResponse:
+      type: object
+      description: Wallet balance breakdown in EGP
+      properties:
+        available:
+          type: number
+          description: "Available balance (EGP, exact decimal, 2 places)"
+          example: 1000.0
+        held:
+          type: number
+          description: "Funds currently held for in-flight payments (EGP, exact decimal,\
+            \ 2 places)"
+          example: 50.0
+        currency:
+          type: string
+          description: ISO-4217 wallet currency
+          example: EGP
+    AuditEvent:
+      type: object
+      properties:
+        who:
+          type: string
+        action:
+          type: string
+        reason:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+    LedgerMovement:
+      type: object
+      properties:
+        entryType:
+          type: string
+          enum:
+          - TOP_UP
+          - HOLD_PLACED
+          - HOLD_RELEASED
+          - HOLD_CONVERTED
+          - PAYMENT_SETTLED
+          - REFUND
+          - COMMISSION
+          - FEE_INCOME
+        balanceBucket:
+          type: string
+          enum:
+          - AVAILABLE
+          - HELD
+        direction:
+          type: string
+          enum:
+          - CREDIT
+          - DEBIT
+        amount:
+          type: number
+          description: "Movement amount (EGP, exact decimal, 2 places)"
+          example: 253.0
+        currency:
+          type: string
+          example: EGP
+        referenceCode:
+          type: string
+          example: LE-3fa85f64-5717-4562-b3fc-2c963f66afa6
+        description:
+          type: string
+          example: Hold for payment
+    NotificationOutcome:
+      type: object
+      properties:
+        eventType:
+          type: string
+          enum:
+          - COMPLETED
+          - FAILED
+        channel:
+          type: string
+          enum:
+          - SMS
+          - PUSH
+          - EMAIL
+        status:
+          type: string
+          enum:
+          - PENDING
+          - DELIVERED
+          - UNDELIVERED
+        retryCount:
+          type: integer
+          format: int32
+        lastError:
+          type: string
+        sentAt:
+          type: string
+          format: date-time
+    PaymentDetails:
+      type: object
+      description: Payment metadata and monetary totals
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+          description: Payment UUID
+          example: 7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        referenceCode:
+          type: string
+          description: Reference code
+          example: PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab
+        idempotencyKey:
+          type: string
+          description: Idempotency key
+          example: electro-1234567890-001
+        customerId:
+          type: string
+          format: uuid
+          description: Customer UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        agentId:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: Agent UUID if paid via agent
+          example: 5fb95f64-5717-4562-b3fc-2c963f66afa9
+        billerCode:
+          type: string
+          description: Biller code
+          example: ELECTROCO
+        serviceType:
+          type: string
+          description: Service type
+          example: ELECTRICITY
+        amount:
+          type: number
+          description: "Bill principal amount (EGP, exact decimal, 2 places)"
+          example: 250.5
+        feeAmount:
+          type: number
+          description: "Service fee (EGP, exact decimal, 2 places)"
+          example: 2.5
+        totalAmount:
+          type: number
+          description: "Total amount (EGP, exact decimal, 2 places)"
+          example: 253.0
+        commissionAmount:
+          type: number
+          description: "Agent commission (EGP, exact decimal, 2 places)"
+          example: 0.0
+        currency:
+          type: string
+          description: ISO-4217 currency
+          example: EGP
+        status:
+          type: string
+          description: Current payment state
+          enum:
+          - INITIATED
+          - FUNDS_HELD
+          - SENT_TO_BILLER
+          - COMPLETED
+          - FAILED
+          - UNKNOWN
+          - REJECTED
+          - REFUNDED
+          example: COMPLETED
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp
+          example: 2026-12-18T12:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last update timestamp
+          example: 2026-12-18T12:00:01Z
+    PaymentHistoryEvent:
+      type: object
+      description: Timeline event item
+      properties:
+        type:
+          type: string
+          description: Event discriminator
+          enum:
+          - STATUS_TRANSITION
+          - LEDGER_ENTRY
+          - NOTIFICATION
+          - AUDIT
+          example: STATUS_TRANSITION
+        eventId:
+          type: string
+          description: Source record UUID
+          example: 11111111-1111-1111-1111-111111111111
+        occurredAt:
+          type: string
+          format: date-time
+          description: Event timestamp
+          example: 2026-12-18T12:00:00Z
+        statusTransition:
+          $ref: "#/components/schemas/StatusTransition"
+        ledgerMovement:
+          $ref: "#/components/schemas/LedgerMovement"
+        notificationOutcome:
+          $ref: "#/components/schemas/NotificationOutcome"
+        auditEvent:
+          $ref: "#/components/schemas/AuditEvent"
+    PaymentHistoryResponse:
+      type: object
+      description: Payment summary and unified chronological audit/ledger/notification
+        timeline
+      properties:
+        payment:
+          $ref: "#/components/schemas/PaymentDetails"
+          description: Core payment details
+        history:
+          type: array
+          description: Chronological history events
+          items:
+            $ref: "#/components/schemas/PaymentHistoryEvent"
+    StatusTransition:
+      type: object
+      properties:
+        fromState:
+          type: string
+          description: "Payment lifecycle state: INITIATED (Initiated), FUNDS_HELD\
+            \ (FundsHeld), SENT_TO_BILLER (SentToBiller), COMPLETED (Completed), FAILED\
+            \ (Failed), UNKNOWN (Unknown - timed out, being processed), REJECTED (Rejected\
+            \ by fraud/limits), REFUNDED (Refunded to wallet)"
+          enum:
+          - INITIATED
+          - FUNDS_HELD
+          - SENT_TO_BILLER
+          - COMPLETED
+          - FAILED
+          - UNKNOWN
+          - REJECTED
+          - REFUNDED
+          example: SENT_TO_BILLER
+        toState:
+          type: string
+          description: "Payment lifecycle state: INITIATED (Initiated), FUNDS_HELD\
+            \ (FundsHeld), SENT_TO_BILLER (SentToBiller), COMPLETED (Completed), FAILED\
+            \ (Failed), UNKNOWN (Unknown - timed out, being processed), REJECTED (Rejected\
+            \ by fraud/limits), REFUNDED (Refunded to wallet)"
+          enum:
+          - INITIATED
+          - FUNDS_HELD
+          - SENT_TO_BILLER
+          - COMPLETED
+          - FAILED
+          - UNKNOWN
+          - REJECTED
+          - REFUNDED
+          example: COMPLETED
+        reason:
+          type: string
+          example: "Biller confirmed: EC-TX-1001"
+  securitySchemes:
+    bearerAuth:
+      type: http
+      description: JWT issued by POST /auth/login
+      scheme: bearer
+      bearerFormat: JWT

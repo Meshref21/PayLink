@@ -1,9 +1,16 @@
 package com.paylink.support;
 
+import com.paylink.exceptions.ErrorResponse;
 import com.paylink.support.dto.AccountStatusResponse;
 import com.paylink.support.dto.PaymentHistoryResponse;
 import com.paylink.support.dto.SupportActionRequest;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -18,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+/** Support Employee endpoints for payment lookup and account moderation. */
 @RestController
 @RequestMapping("/api/support")
 @PreAuthorize("hasRole('SUPPORT')")
@@ -29,29 +37,164 @@ public class SupportController {
     this.supportService = supportService;
   }
 
+  /** Looks up a payment by reference code and returns its chronological history. */
   @GetMapping("/payments/{referenceCode}")
-  @Operation(summary = "Search payment reference and view its history")
+  @Tag(name = "Payments")
+  @Operation(
+      summary = "Search payment reference and view its history",
+      description =
+          "Returns payment details plus chronological status transitions, ledger movements, "
+              + "notifications, and audit events (SUPPORT only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Payment history returned",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = PaymentHistoryResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have SUPPORT role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Payment reference not found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public PaymentHistoryResponse paymentHistory(
-      @AuthenticationPrincipal Jwt principal, @PathVariable String referenceCode) {
+      @AuthenticationPrincipal Jwt principal,
+      @Parameter(
+              description = "Payment reference code",
+              example = "PAY-7d9c2a44-5b1f-4c72-9c3d-1234567890ab")
+          @PathVariable
+          String referenceCode) {
     return supportService.paymentHistory(userIdFrom(principal), referenceCode);
   }
 
+  /** Blocks a customer or agent account with a recorded audit reason. */
   @PostMapping("/accounts/{accountId}/block")
   @ResponseStatus(HttpStatus.OK)
-  @Operation(summary = "Block a customer or agent account")
+  @Tag(name = "Accounts and Wallet")
+  @Operation(
+      summary = "Block a customer or agent account",
+      description =
+          "Sets a customer or agent account status to BLOCKED and writes an audit entry "
+              + "(SUPPORT only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Account blocked",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = AccountStatusResponse.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Blank/overlong reason or invalid account UUID",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller lacks SUPPORT role or target account is ADMIN/SUPPORT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Target account not found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public AccountStatusResponse block(
       @AuthenticationPrincipal Jwt principal,
-      @PathVariable UUID accountId,
+      @Parameter(
+              description = "Customer or agent account UUID",
+              example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          @PathVariable
+          UUID accountId,
       @Valid @RequestBody SupportActionRequest request) {
     return supportService.block(userIdFrom(principal), accountId, request.reason());
   }
 
+  /** Unblocks a customer or agent account with a recorded audit reason. */
   @PostMapping("/accounts/{accountId}/unblock")
   @ResponseStatus(HttpStatus.OK)
-  @Operation(summary = "Unblock a customer or agent account")
+  @Tag(name = "Accounts and Wallet")
+  @Operation(
+      summary = "Unblock a customer or agent account",
+      description =
+          "Restores a customer or agent account status to ACTIVE and writes an audit entry "
+              + "(SUPPORT only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Account unblocked",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = AccountStatusResponse.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Blank/overlong reason or invalid account UUID",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller lacks SUPPORT role or target account is ADMIN/SUPPORT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Target account not found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public AccountStatusResponse unblock(
       @AuthenticationPrincipal Jwt principal,
-      @PathVariable UUID accountId,
+      @Parameter(
+              description = "Customer or agent account UUID",
+              example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          @PathVariable
+          UUID accountId,
       @Valid @RequestBody SupportActionRequest request) {
     return supportService.unblock(userIdFrom(principal), accountId, request.reason());
   }
