@@ -101,7 +101,32 @@ public class BillerAdminController {
 
   /** Lists ALL billers including disabled ones (admin console, FR-6). */
   @GetMapping("/billers")
-  @Operation(summary = "List all billers, including disabled")
+  @Operation(
+      summary = "List all billers, including disabled",
+      description = "Returns all billers regardless of active status (ADMIN only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "All billers returned",
+        content =
+            @Content(
+                mediaType = "application/json",
+                array = @ArraySchema(schema = @Schema(implementation = BillerResponse.class)))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have ADMIN role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public List<BillerResponse> listAllBillers() {
     return adminService.listAllBillers();
   }

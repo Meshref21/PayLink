@@ -1,6 +1,13 @@
 package com.paylink.payment;
 
+import com.paylink.exceptions.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -19,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/reports")
 @PreAuthorize("hasRole('ADMIN')")
+@Tag(name = "Reconciliation")
 public class AdminReportController {
 
   private final DailyReportService reportService;
@@ -31,11 +39,46 @@ public class AdminReportController {
   /** Daily financial report for one UTC date (defaults to today). */
   @GetMapping("/daily")
   @ResponseStatus(HttpStatus.OK)
-  @Operation(summary = "Daily totals: payments, fees, commissions, failures per biller (FR-28)")
+  @Operation(
+      summary = "Daily totals: payments, fees, commissions, failures per biller",
+      description =
+          "Returns daily payment counts, service fees earned, agent commissions paid, and "
+              + "failures per biller for one UTC date (ADMIN only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Daily report returned",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = DailyReportService.DailyReportResponse.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Invalid date query parameter",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have ADMIN role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public DailyReportService.DailyReportResponse dailyReport(
-      @RequestParam(required = false)
-      @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-      LocalDate date) {
+      @Parameter(description = "UTC date (YYYY-MM-DD, defaults to today)", example = "2026-12-18")
+          @RequestParam(required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate date) {
     LocalDate day = date != null ? date : LocalDate.now(ZoneOffset.UTC);
     return reportService.dailyReport(day);
   }

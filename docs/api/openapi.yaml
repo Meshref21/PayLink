@@ -145,6 +145,53 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/admin/config/{key}:
+    put:
+      tags:
+      - Fees
+      summary: Update one configuration setting
+      description: Updates an existing configuration setting in place and records
+        an audit entry (ADMIN only).
+      operationId: updateSetting
+      parameters:
+      - name: key
+        in: path
+        description: Configuration setting key
+        required: true
+        schema:
+          type: string
+        example: limit.payment.min
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateConfigRequest"
+        required: true
+      responses:
+        "200":
+          description: Setting updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigSettingView"
+        "400":
+          description: Unknown configuration key or invalid value
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/admin/billers/{id}:
     put:
       tags:
@@ -864,6 +911,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
       security: []
+  /api/admin/users/{id}/verify:
+    post:
+      tags:
+      - Accounts and Wallet
+      summary: Upgrade a customer or agent to verified
+      description: Upgrades an account to VERIFIED (raising daily limit to 30000.00
+        EGP) (ADMIN only).
+      operationId: verify
+      parameters:
+      - name: id
+        in: path
+        description: User UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+      responses:
+        "200":
+          description: Account verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountAdminView"
+        "400":
+          description: Invalid UUID or account cannot be upgraded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/admin/reconciliation:
     post:
       tags:
@@ -946,6 +1035,33 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
   /api/admin/billers:
+    get:
+      tags:
+      - Biller Catalog
+      summary: "List all billers, including disabled"
+      description: Returns all billers regardless of active status (ADMIN only).
+      operationId: listAllBillers
+      responses:
+        "200":
+          description: All billers returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillerResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
       tags:
       - Biller Catalog
@@ -1231,6 +1347,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /wallet/transactions:
+    get:
+      tags:
+      - Accounts and Wallet
+      summary: List wallet transactions
+      description: Returns newest-first ledger transaction history for the caller's
+        wallet (CUSTOMER/AGENT only).
+      operationId: transactions
+      responses:
+        "200":
+          description: Wallet transactions returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WalletTransactionResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller role is not CUSTOMER or AGENT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Wallet not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /wallet/balance:
     get:
       tags:
@@ -1352,6 +1503,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/support/accounts/by-phone/{phoneNumber}:
+    get:
+      tags:
+      - Accounts and Wallet
+      summary: Look up a customer or agent account by phone number
+      description: Resolves a customer or agent account by phone number (SUPPORT only).
+      operationId: lookupByPhone
+      parameters:
+      - name: phoneNumber
+        in: path
+        description: Registered phone number
+        required: true
+        schema:
+          type: string
+        example: "01000000000"
+      responses:
+        "200":
+          description: Account found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountLookupResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have SUPPORT role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No account with phone number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/billers:
     get:
       tags:
@@ -1418,6 +1609,88 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/admin/users/by-phone/{phoneNumber}:
+    get:
+      tags:
+      - Accounts and Wallet
+      summary: Look up an account by phone number
+      description: Resolves a user account by phone number (ADMIN only).
+      operationId: lookupByPhone_1
+      parameters:
+      - name: phoneNumber
+        in: path
+        description: Registered phone number
+        required: true
+        schema:
+          type: string
+        example: "01000000000"
+      responses:
+        "200":
+          description: Account found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountAdminView"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/reports/daily:
+    get:
+      tags:
+      - Reconciliation
+      summary: "Daily totals: payments, fees, commissions, failures per biller"
+      description: "Returns daily payment counts, service fees earned, agent commissions\
+        \ paid, and failures per biller for one UTC date (ADMIN only)."
+      operationId: dailyReport
+      parameters:
+      - name: date
+        in: query
+        description: "UTC date (YYYY-MM-DD, defaults to today)"
+        required: false
+        schema:
+          type: string
+          format: date
+        example: 2026-12-18
+      responses:
+        "200":
+          description: Daily report returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyReportResponse"
+        "400":
+          description: Invalid date query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/admin/reconciliation/{id}:
     get:
       tags:
@@ -1462,6 +1735,35 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Settlement report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/config:
+    get:
+      tags:
+      - Fees
+      summary: List all configuration settings
+      description: "Lists all runtime fee, limit, promotion, and retry settings (ADMIN\
+        \ only)."
+      operationId: listSettings
+      responses:
+        "200":
+          description: Configuration settings returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConfigSettingView"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Caller does not have ADMIN role
           content:
             application/json:
               schema:
@@ -1585,6 +1887,36 @@ components:
       - name
       - required
       - type
+    UpdateConfigRequest:
+      type: object
+      description: Updated configuration value payload
+      properties:
+        value:
+          type: string
+          description: New setting value
+          example: 5.0
+          maxLength: 255
+          minLength: 0
+      required:
+      - value
+    ConfigSettingView:
+      type: object
+      description: Runtime configuration setting
+      properties:
+        key:
+          type: string
+          description: Setting key
+          example: limit.payment.min
+        value:
+          type: string
+          description: Current string value
+          example: 5.0
+        description:
+          type:
+          - string
+          - "null"
+          description: Setting description
+          example: Minimum single payment (EGP)
     UpdateBillerRequest:
       type: object
       description: Request payload to update a biller display name
@@ -2085,6 +2417,35 @@ components:
           - REJECTED
           - REFUNDED
           example: COMPLETED
+    AccountAdminView:
+      type: object
+      description: Account summary for admin user management
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: User UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        fullName:
+          type: string
+          description: Full name
+          example: Test Customer
+        phoneNumber:
+          type: string
+          description: Phone number
+          example: "01000000000"
+        role:
+          type: string
+          description: Account role
+          example: CUSTOMER
+        verificationLevel:
+          type: string
+          description: Verification level
+          example: VERIFIED
+        status:
+          type: string
+          description: Account status
+          example: ACTIVE
     DiscrepancyResponse:
       type: object
       description: Single reconciliation discrepancy between PayLink and biller settlement
@@ -2208,6 +2569,49 @@ components:
       - maxAmount
       - minAmount
       - type
+    WalletTransactionResponse:
+      type: object
+      description: Wallet ledger transaction history item
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC timestamp
+          example: 2026-12-18T12:00:00Z
+        type:
+          type: string
+          description: Ledger entry type
+          example: HOLD_PLACED
+        balanceBucket:
+          type: string
+          description: Balance bucket
+          example: AVAILABLE
+        direction:
+          type: string
+          description: Entry direction
+          example: DEBIT
+        amount:
+          type: number
+          description: "Amount (EGP, exact decimal, 2 places)"
+          example: 253.0
+        currency:
+          type: string
+          description: ISO-4217 currency
+          example: EGP
+        referenceCode:
+          type: string
+          description: Ledger reference code
+          example: LE-3fa85f64-5717-4562-b3fc-2c963f66afa6
+        billerName:
+          type:
+          - string
+          - "null"
+          description: "Biller name for payment entries, null for top-ups"
+          example: ElectroCo
+        description:
+          type: string
+          description: Ledger entry description
+          example: Hold for payment
     BalanceResponse:
       type: object
       description: Wallet balance breakdown in EGP
@@ -2464,6 +2868,78 @@ components:
         reason:
           type: string
           example: "Biller confirmed: EC-TX-1001"
+    AccountLookupResponse:
+      type: object
+      description: Support account lookup details
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Account UUID
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        fullName:
+          type: string
+          description: Full name
+          example: Test Customer
+        phoneNumber:
+          type: string
+          description: Phone number
+          example: "01000000000"
+        role:
+          type: string
+          description: Account role
+          example: CUSTOMER
+        accountStatus:
+          type: string
+          description: Account status
+          example: ACTIVE
+    DailyReportResponse:
+      type: object
+      description: Daily financial report across billers
+      properties:
+        date:
+          type: string
+          format: date
+          description: UTC report date
+          example: 2026-12-18
+        rows:
+          type: array
+          description: Per-biller report rows
+          items:
+            $ref: "#/components/schemas/DailyReportRow"
+    DailyReportRow:
+      type: object
+      description: "Per-biller daily payment, fee, commission, and failure totals"
+      properties:
+        billerId:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: Biller UUID
+          example: 10000000-0000-0000-0000-000000000001
+        billerName:
+          type: string
+          description: Biller name
+          example: ElectroCo
+        paymentCount:
+          type: integer
+          format: int64
+          description: Completed payment count
+          example: 12
+        feesEarned:
+          type: number
+          description: "Total service fees earned (EGP, exact decimal, 2 places)"
+          example: 30.0
+        commissionsPaid:
+          type: number
+          description: "Total agent commissions paid (EGP, exact decimal, 2 places)"
+          example: 12.0
+        failedCount:
+          type: integer
+          format: int64
+          description: Failed payment count
+          example: 1
   securitySchemes:
     bearerAuth:
       type: http

@@ -5,6 +5,7 @@ import com.paylink.catalog.BillerRepository;
 import com.paylink.wallet.LedgerEntry;
 import com.paylink.wallet.LedgerEntryRepository;
 import com.paylink.wallet.LedgerEntryType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,18 +33,33 @@ import org.springframework.transaction.annotation.Transactional;
 public class DailyReportService {
 
   /** One biller's day: counts and money sums (EGP). */
+  @Schema(description = "Per-biller daily payment, fee, commission, and failure totals")
   public record DailyReportRow(
+      @Schema(
+              description = "Biller UUID",
+              types = {"string", "null"},
+              format = "uuid",
+              example = "10000000-0000-0000-0000-000000000001")
           UUID billerId,
-          String billerName,
-          long paymentCount,
+      @Schema(description = "Biller name", example = "ElectroCo") String billerName,
+      @Schema(description = "Completed payment count", example = "12") long paymentCount,
+      @Schema(
+              description = "Total service fees earned (EGP, exact decimal, 2 places)",
+              type = "number",
+              example = "30.00")
           BigDecimal feesEarned,
+      @Schema(
+              description = "Total agent commissions paid (EGP, exact decimal, 2 places)",
+              type = "number",
+              example = "12.00")
           BigDecimal commissionsPaid,
-          long failedCount) {
-  }
+      @Schema(description = "Failed payment count", example = "1") long failedCount) {}
 
   /** The full day's report. */
-  public record DailyReportResponse(LocalDate date, List<DailyReportRow> rows) {
-  }
+  @Schema(description = "Daily financial report across billers")
+  public record DailyReportResponse(
+      @Schema(description = "UTC report date", example = "2026-12-18") LocalDate date,
+      @Schema(description = "Per-biller report rows") List<DailyReportRow> rows) {}
 
   private static final String NO_BILLER_NAME = "(no biller)";
 

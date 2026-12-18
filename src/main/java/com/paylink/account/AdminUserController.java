@@ -1,6 +1,13 @@
 package com.paylink.account;
 
+import com.paylink.exceptions.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/admin")
 @PreAuthorize("hasRole('ADMIN')")
+@Tag(name = "Accounts and Wallet")
 public class AdminUserController {
 
   private final VerificationUpgradeService upgradeService;
@@ -32,19 +40,55 @@ public class AdminUserController {
   }
 
   /** Response describing an account for the admin console. */
+  @Schema(description = "Account summary for admin user management")
   public record AccountAdminView(
+      @Schema(description = "User UUID", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
           UUID userId,
-          String fullName,
-          String phoneNumber,
-          String role,
-          String verificationLevel,
-          String status) {
-  }
+      @Schema(description = "Full name", example = "Test Customer") String fullName,
+      @Schema(description = "Phone number", example = "01000000000") String phoneNumber,
+      @Schema(description = "Account role", example = "CUSTOMER") String role,
+      @Schema(description = "Verification level", example = "VERIFIED") String verificationLevel,
+      @Schema(description = "Account status", example = "ACTIVE") String status) {}
 
   /** Looks up an account by phone number so the admin console can offer FR-2. */
   @GetMapping("/users/by-phone/{phoneNumber}")
-  @Operation(summary = "Look up an account by phone number (FR-2)")
-  public AccountAdminView lookupByPhone(@PathVariable String phoneNumber) {
+  @Operation(
+      summary = "Look up an account by phone number",
+      description = "Resolves a user account by phone number (ADMIN only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Account found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = AccountAdminView.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have ADMIN role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Account not found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
+  public AccountAdminView lookupByPhone(
+      @Parameter(description = "Registered phone number", example = "01000000000")
+          @PathVariable
+          String phoneNumber) {
     return upgradeService.lookupByPhoneNumber(phoneNumber)
         .map(AdminUserController::toView)
         .orElseThrow(() -> new ResponseStatusException(
@@ -54,9 +98,47 @@ public class AdminUserController {
   /** Upgrades a customer (or agent) to the verified verification level. */
   @PostMapping("/users/{id}/verify")
   @ResponseStatus(HttpStatus.OK)
-  @Operation(summary = "Upgrade a customer or agent to verified (FR-2)")
+  @Operation(
+      summary = "Upgrade a customer or agent to verified",
+      description =
+          "Upgrades an account to VERIFIED (raising daily limit to 30000.00 EGP) (ADMIN only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Account verified",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = AccountAdminView.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Invalid UUID or account cannot be upgraded",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have ADMIN role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
   public AccountAdminView verify(
-      @PathVariable UUID id, @AuthenticationPrincipal Jwt principal) {
+      @Parameter(
+              description = "User UUID",
+              example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          @PathVariable
+          UUID id,
+      @AuthenticationPrincipal Jwt principal) {
     User user = upgradeService.upgradeToVerified(id, actorOf(principal));
     return toView(user);
   }

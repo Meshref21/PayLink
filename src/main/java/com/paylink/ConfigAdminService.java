@@ -1,6 +1,7 @@
 package com.paylink;
 
 import com.paylink.audit.AuditRecorder;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -28,8 +29,15 @@ public class ConfigAdminService {
   }
 
   /** Read-only view of one setting, so entities never leave the module. */
-  public record ConfigSettingView(String key, String value, String description) {
-  }
+  @Schema(description = "Runtime configuration setting")
+  public record ConfigSettingView(
+      @Schema(description = "Setting key", example = "limit.payment.min") String key,
+      @Schema(description = "Current string value", example = "5.00") String value,
+      @Schema(
+              description = "Setting description",
+              types = {"string", "null"},
+              example = "Minimum single payment (EGP)")
+          String description) {}
 
   /** All settings, ordered by key. */
   @Transactional(readOnly = true)
