@@ -206,7 +206,7 @@ function renderAccount(box) {
 }
 
 // ---- FR-27 refund review ----
-document.getElementById("loadRefundsButton").addEventListener("click", async () => {
+async function loadRefunds() {
   const status = document.getElementById("refundStatus").value;
   const box = document.getElementById("refundBox");
   try {
@@ -257,6 +257,7 @@ document.getElementById("loadRefundsButton").addEventListener("click", async () 
     })());
   } catch (e) { box.innerHTML = '<p class="msg err">Load failed: ' + e.message + "</p>"; }
 });
+document.getElementById("loadRefundsButton").addEventListener("click", loadRefunds);
 </script>
 </body>
 </html>
