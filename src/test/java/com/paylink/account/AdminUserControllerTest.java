@@ -2,11 +2,13 @@ package com.paylink.account;
 
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.paylink.config.SecurityConfig;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,5 +57,30 @@ class AdminUserControllerTest {
             .with(jwt().jwt(j -> j.subject(userId.toString()))
                 .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void adminCanLookUpAnAccountByPhone() throws Exception {
+    Customer customer = new Customer();
+    customer.setFullName("Sara Hassan");
+    when(upgradeService.lookupByPhoneNumber("01012345678")).thenReturn(Optional.of(customer));
+
+    mvc.perform(get("/api/admin/users/by-phone/{phone}", "01012345678")
+            .with(jwt().jwt(j -> j.subject("1"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fullName").value("Sara Hassan"))
+        .andExpect(jsonPath("$.role").value("CUSTOMER"))
+        .andExpect(jsonPath("$.verificationLevel").value("BASIC"));
+  }
+
+  @Test
+  void unknownPhoneReturns404() throws Exception {
+    when(upgradeService.lookupByPhoneNumber("01999999999")).thenReturn(Optional.empty());
+
+    mvc.perform(get("/api/admin/users/by-phone/{phone}", "01999999999")
+            .with(jwt().jwt(j -> j.subject("1"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        .andExpect(status().isNotFound());
   }
 }

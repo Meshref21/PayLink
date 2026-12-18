@@ -1,6 +1,7 @@
 package com.paylink.account;
 
 import com.paylink.audit.AuditRecorder;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,5 +50,11 @@ public class VerificationUpgradeService {
         actor, "UPGRADE_VERIFIED", "verification level upgraded to VERIFIED",
         "USER", userId.toString());
     return saved;
+  }
+
+  /** FR-2 admin-console helper: resolves an account by its phone number. */
+  @Transactional(readOnly = true)
+  public Optional<User> lookupByPhoneNumber(String phoneNumber) {
+    return users.findByPhoneNumber(phoneNumber);
   }
 }

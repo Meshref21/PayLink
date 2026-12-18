@@ -47,6 +47,21 @@ class BillerAdminServiceTest {
   }
 
   @Test
+  void listAllBillersIncludesDisabledOnesSortedByName() {
+    Biller zeta = new Biller("ZetaNet", "ZETANET");
+    zeta.setActive(false);
+    Biller alpha = new Biller("AlphaNet", "ALPHANET");
+    when(billers.findAll()).thenReturn(List.of(zeta, alpha));
+
+    List<BillerResponse> all = service.listAllBillers();
+
+    assertThat(all).hasSize(2);
+    assertThat(all.get(0).name()).isEqualTo("AlphaNet");
+    assertThat(all.get(1).name()).isEqualTo("ZetaNet");
+    assertThat(all.get(1).active()).isFalse();
+  }
+
+  @Test
   void createBillerSavesAndWritesAuditRow() {
     when(billers.findByCode("GASCO")).thenReturn(Optional.empty());
     when(billers.save(any(Biller.class))).thenAnswer(inv -> inv.getArgument(0));
