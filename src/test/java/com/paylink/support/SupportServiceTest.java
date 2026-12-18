@@ -174,6 +174,15 @@ class SupportServiceTest {
   }
 
   @Test
+  void lookupByPhoneFindsTheAccount() {
+    Customer customer = new Customer();
+    when(users.findByPhoneNumber("01012345678")).thenReturn(Optional.of(customer));
+
+    assertThat(service.lookupByPhoneNumber("01012345678")).isPresent();
+    assertThat(service.lookupByPhoneNumber("01999999999")).isEmpty();
+  }
+
+  @Test
   void supportBlocksACustomerAccount() {
     Customer customer = new Customer();
     UUID accountId = UUID.randomUUID();
