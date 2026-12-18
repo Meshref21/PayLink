@@ -61,5 +61,40 @@ jobs:
           name: jacoco-report
           path: target/site/jacoco
 
-      - name: Build Docker image (no push)
-        run: docker build -t paylink:ci .
+      - name: Build Docker images (app + mock billers)
+        run: |
+          docker build -t paylink:ci .
+          docker build -t paylink-mock-billers:ci ./mock-billers
+
+  # Deploys the full stack on the team's self-hosted runner whenever main is
+  # green. Register a runner with the "self-hosted-paylink" label on the machine
+  # that runs Docker (brief section 4, Phase 2 item 6). Rollback is documented
+  # in docs/deployment.md.
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: [self-hosted, paylink]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy the full stack
+        run: docker compose up -d --build
+
+      - name: Health check (fails the job if the stack never comes up)
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/actuator/health | grep -q '"UP"'; then
+              echo "Stack is UP"; exit 0
+            fi
+            sleep 5
+          done
+          echo "Stack failed to become healthy"; exit 1
+
+      - name: Rollback on failure (documented escape hatch)
+        if: failure()
+        run: |
+          docker compose down || true
+          git checkout ${{ github.event.before }}
+          docker compose up -d --build
+          curl -fsS http://localhost:8081/actuator/health | grep -q '"UP"'
