@@ -97,7 +97,11 @@ function initBillerPage(config) {
           serviceId: config.serviceId, amount: currentInquiry.amount,
           inputFields: collectInputs() }) });
 
-      const stateBadge = '<span class="badge">' + body.state + "</span>";
+      const badgeClass =
+          (body.state === "COMPLETED" || body.state === "REFUNDED") ? "badge badge-ok"
+          : (body.state === "FAILED" || body.state === "REJECTED") ? "badge badge-err"
+          : "badge badge-warn";
+      const stateBadge = '<span class="' + badgeClass + '">' + body.state + "</span>";
       const inProgress = ["INITIATED", "FUNDS_HELD", "SENT_TO_BILLER"]
           .indexOf(body.state) >= 0;
       document.getElementById("resultPanel").innerHTML =
@@ -107,6 +111,12 @@ function initBillerPage(config) {
           (body.message ? "<br>" + body.message : "") +
           (inProgress && config.asyncHint
               ? '<p class="hint">' + config.asyncHint + "</p>" : "") +
+          (body.state === "COMPLETED"
+              ? '<div style="margin-top:14px"><label>Request a refund</label>' +
+                '<input id="refundReason" placeholder="Why do you need a refund?">' +
+                '<button class="primary" id="refundButton" style="margin-top:8px">' +
+                "Request refund</button><div id=\"refundMsg\" class=\"msg\"></div></div>"
+              : "") +
           '<br><button class="primary" id="againButton">Make another payment</button>';
       document.getElementById("resultPanel").classList.remove("hidden");
       panel.classList.add("hidden");
@@ -115,6 +125,34 @@ function initBillerPage(config) {
         panel.classList.remove("hidden");
         currentInquiry = null;
       });
+
+      // FR-27: the customer asks, support decides — the payment stays COMPLETED
+      // until approval.
+      const refundButton = document.getElementById("refundButton");
+      if (refundButton && body.paymentId) {
+        refundButton.addEventListener("click", async () => {
+          const reason = document.getElementById("refundReason").value.trim();
+          if (reason === "") {
+            PayLinkUI.msg("refundMsg", "A reason is required.", true);
+            return;
+          }
+          try {
+            await PayLinkUI.busy(refundButton, (async () => {
+              await PayLinkUI.api("/api/payments/" + body.paymentId + "/refund-requests",
+                  { method: "POST", body: JSON.stringify({ reason: reason }) });
+              const requests = await PayLinkUI.api(
+                  "/api/payments/" + body.paymentId + "/refund-requests");
+              const latest = requests.length > 0 ? requests[0] : null;
+              PayLinkUI.msg("refundMsg",
+                  "Refund request " + (latest ? latest.status : "PENDING")
+                  + " — a support employee will review it. The payment stays "
+                  + "COMPLETED until approval.");
+            })());
+          } catch (e) {
+            PayLinkUI.msg("refundMsg", "Refund request failed: " + e.message, true);
+          }
+        });
+      }
     } catch (e) { PayLinkUI.msg("billerMsg", e.message, true); }
   });
 }

@@ -13,10 +13,12 @@
 <header>
   <h1>PayLink</h1>
   <nav>
-    <a data-nav="wallet" href="wallet.html">Wallet</a>
-    <a data-nav="electroco" href="electroco.html">ElectroCo</a>
-    <a data-nav="aquaco" href="aquaco.html">AquaCo</a>
-    <a data-nav="topupnet" href="topupnet.html">TopUpNet</a>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
     <span id="whoami"></span>
     <button id="logoutButton">Log out</button>
   </nav>
@@ -32,7 +34,7 @@
   </section>
 
   <section id="paySection" class="hidden">
-    <h2>Pay a bill (FR-8 / FR-9)</h2>
+    <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/><line x1="1" y1="15" x2="5" y2="15"/></svg>Pay a bill</h2>
     <div class="row">
       <div><label>Biller</label><select id="billerSelect"></select></div>
       <div><label>Service</label><select id="serviceSelect"></select></div>

@@ -40,13 +40,16 @@ const PayLinkUI = {
   },
 
   /** Fetch wrapper: JSON in/out, throws an Error with the server's message.
-      A 401 means the session ended: explain it on the landing page. */
+      A 401 on an authenticated page means the session ended — redirect with a
+      notice. A 401 from the auth endpoints themselves is just wrong credentials:
+      let that error reach the form. */
   async api(path, options) {
     const res = await fetch(path, Object.assign({ headers: this.headers() }, options || {}));
     let body = null;
     try { body = await res.json(); } catch (e) { /* empty body */ }
     if (!res.ok) {
-      if (res.status === 401) {
+      const isAuthCall = path.startsWith("/auth/");
+      if (res.status === 401 && !isAuthCall) {
         this.clear();
         this.setNotice("Your session ended — log in again to continue.");
         window.location.replace("index.html");
@@ -75,12 +78,20 @@ const PayLinkUI = {
 
   fmt(when) { return (when || "").replace("T", " ").slice(0, 19); },
 
-  /** Wires the shared header: nav links, active page, identity, logout. */
+  /** Wires the shared header: role-filtered nav links, identity, logout. */
   header(activePage) {
+    const role = this.payload().role || null;
     document.querySelectorAll("[data-nav]").forEach(link => {
       const page = link.dataset.nav;
       if (page === activePage) link.classList.add("active");
       link.href = page === "home" ? "index.html" : page + ".html";
+      // Role filtering: links with data-roles show only for those roles.
+      const roles = (link.dataset.roles || "").split(" ").filter(r => r !== "");
+      if (roles.length > 0 && (role === null || !roles.includes(role))) {
+        link.classList.add("hidden");
+      } else {
+        link.classList.remove("hidden");
+      }
     });
     const logoutButton = document.getElementById("logoutButton");
     if (logoutButton) {

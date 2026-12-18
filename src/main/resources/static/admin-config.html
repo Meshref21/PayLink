@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — configuration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink — Admin</h1>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <div id="subnav" class="subnav"></div>
+
+  <section id="accessNotice" class="hidden">
+    <h2>Configuration</h2>
+    <p id="accessText"></p>
+  </section>
+
+  <div id="console" class="hidden">
+    <section>
+      <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Runtime configuration</h2>
+      <p class="hint">
+        Values live in <b>configuration_settings</b> and are read on every request:
+        a save takes effect immediately, without redeploying, and is written to the
+        audit log. Only existing keys can be changed — the key set is defined
+        by the seed migrations.
+      </p>
+      <div id="configRows"></div>
+    </section>
+  </div>
+</main>
+
+<script src="js/common.js"></script>
+<script src="js/admin-common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("admin");
+PayAdmin.subnav("admin-config");
+PayAdmin.guard();
+
+async function loadConfig() {
+  const settings = await PayLinkUI.api("/api/admin/config");
+  document.getElementById("configRows").innerHTML = settings.map(setting =>
+      '<div class="row" style="align-items:end; margin-bottom:10px">' +
+      '<div style="flex:2"><label>' + setting.key + "</label>" +
+      '<span class="hint">' + (setting.description || "") + "</span></div>" +
+      '<div><input data-key="' + setting.key + '" value="' + setting.value + '"></div>' +
+      '<div style="flex:0"><button class="primary save-config" data-key="' + setting.key +
+      '">Save</button></div></div>').join("");
+
+  document.querySelectorAll(".save-config").forEach(button => {
+    button.addEventListener("click", async () => {
+      const key = button.dataset.key;
+      const input = document.querySelector('input[data-key="' + key + '"]');
+      try {
+        await PayLinkUI.busy(button, PayLinkUI.api(
+            "/api/admin/config/" + encodeURIComponent(key),
+            { method: "PUT", body: JSON.stringify({ value: input.value }) })
+            .then(updated => PayLinkUI.msg("configMsg",
+                key + " updated to " + updated.value
+                + " — effective immediately, change audited.")));
+      } catch (e) { PayLinkUI.msg("configMsg", "Save failed: " + e.message, true); }
+    });
+  });
+}
+
+if (PayAdmin.guard()) {
+  loadConfig();
+}
+</script>
+</body>
+</html>

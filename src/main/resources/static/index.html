@@ -14,10 +14,12 @@
   <h1>PayLink</h1>
   <span id="whoami"></span>
   <nav>
-    <a data-nav="wallet" href="wallet.html">Wallet</a>
-    <a data-nav="electroco" href="electroco.html">ElectroCo</a>
-    <a data-nav="aquaco" href="aquaco.html">AquaCo</a>
-    <a data-nav="topupnet" href="topupnet.html">TopUpNet</a>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
     <button id="logoutButton" class="hidden">Log out</button>
   </nav>
 </header>
@@ -29,6 +31,7 @@
   </section>
 
   <section id="authSection">
+    <p class="tagline">Electricity, water and mobile top-ups — paid from one wallet.</p>
     <div class="grid2">
       <div>
         <h2>Log in</h2>
@@ -45,7 +48,7 @@
         <label>Password</label><input id="regPassword" type="password">
         <label style="display:flex; gap:6px; align-items:center; margin-top:10px">
           <input type="checkbox" id="regAgent" style="width:auto">
-          Register as agent (earns 40% commission — FR-17)
+          Register as agent (earns 40% commission on completed payments)
         </label>
         <div id="agentCodeWrap" class="hidden">
           <label>Agent code</label><input id="regAgentCode" placeholder="AG-2026-001">
@@ -65,13 +68,13 @@
     <h2>What would you like to do?</h2>
     <div class="grid2">
       <div>
-        <h2>Your wallet</h2>
+        <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Your wallet</h2>
         <p>Available and held balances, top up by simulated card, and your full
            transaction history — every ledger entry, per bucket.</p>
         <button class="primary" onclick="window.location='wallet.html'">Open wallet</button>
       </div>
       <div>
-        <h2>Pay a bill</h2>
+        <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/><line x1="1" y1="15" x2="5" y2="15"/></svg>Pay a bill</h2>
         <p>Bill inquiry with an amount / fee / total breakdown before you confirm,
            payments through the biller adapters, async top-ups with callbacks.</p>
         <button class="primary" onclick="window.location='pay.html'">Pay a bill</button>
@@ -100,7 +103,7 @@ if (PayLinkUI.token) {
 document.getElementById("loginButton").addEventListener("click", async () => {
   const button = document.getElementById("loginButton");
   try {
-    PayLinkUI.busy(button, (async () => {
+    await PayLinkUI.busy(button, (async () => {
       const body = await PayLinkUI.api("/auth/login", { method: "POST", body: JSON.stringify({
         phoneNumber: val("loginPhone"), password: val("loginPassword") }) });
       PayLinkUI.token = body.token;
@@ -131,11 +134,11 @@ document.getElementById("registerButton").addEventListener("click", async () => 
         body.agentCode = val("regAgentCode");
         await PayLinkUI.api("/auth/register/agent", { method: "POST", body: JSON.stringify(body) });
         PayLinkUI.msg("registerMsg",
-            "Agent account created (FR-17) — 40% commission on completed payments.");
+            "Agent account created — 40% commission on completed payments.");
       } else {
         await PayLinkUI.api("/auth/register", { method: "POST", body: JSON.stringify(body) });
         PayLinkUI.msg("registerMsg",
-            "Account created at basic level (FR-1). You can log in now.");
+            "Account created at basic level. You can log in now.");
       }
     })());
   } catch (e) { PayLinkUI.msg("registerMsg", e.message, true); }
