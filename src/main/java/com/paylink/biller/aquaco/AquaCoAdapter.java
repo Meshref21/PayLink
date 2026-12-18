@@ -10,6 +10,7 @@ import com.paylink.biller.aquaco.dto.AquaCoPaymentResponse;
 import com.paylink.shared.money.Money;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -28,6 +29,8 @@ public class AquaCoAdapter implements BillerAdapter {
         try {
             AquaCoInquiryResponse result = restClient.post()
                     .uri("/aquaco/inquiry")
+                    .contentType(MediaType.APPLICATION_XML)
+                    .accept(MediaType.APPLICATION_XML)
                     .body(new AquaCoInquiryRequest(
                             request.inputFields().get("accountNumber")))
                     .retrieve()
@@ -74,6 +77,8 @@ public class AquaCoAdapter implements BillerAdapter {
         try {
             AquaCoPaymentResponse result = restClient.post()
                     .uri("/aquaco/pay")
+                    .contentType(MediaType.APPLICATION_XML)
+                    .accept(MediaType.APPLICATION_XML)
                     .body(new AquaCoPaymentRequest(
                             request.inputFields().get("accountNumber"),
                             request.amount().amount()))

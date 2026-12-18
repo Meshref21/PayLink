@@ -9,6 +9,7 @@ import com.paylink.exceptions.WalletNotPermittedException;
 import com.paylink.shared.money.Money;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -268,6 +269,12 @@ public class WalletServiceImpl implements WalletService {
         .findByPaymentId(paymentId)
         .orElseThrow(() -> new WalletNotFoundException("Hold for payment " + paymentId + " not found"))
         .getId();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<LedgerEntry> history(UUID walletId) {
+    return ledger.findByWalletIdOrderByCreatedAtDescIdDesc(walletId);
   }
 
   @Override

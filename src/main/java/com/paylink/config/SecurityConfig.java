@@ -64,6 +64,29 @@ public class SecurityConfig implements WebMvcConfigurer {
                         "/v3/api-docs/**",
                         "/v3/api-docs.yaml")
                     .permitAll()
+                    // The demo web UI (static pages + assets) and the error dispatch
+                    // are public; every API call the pages make still needs a JWT.
+                    .requestMatchers(
+                        org.springframework.http.HttpMethod.GET,
+                        "/",
+                        "/index.html",
+                        "/wallet.html",
+                        "/pay.html",
+                        "/admin.html",
+                        "/admin-report.html",
+                        "/admin-verify.html",
+                        "/admin-config.html",
+                        "/admin-billers.html",
+                        "/admin-reconciliation.html",
+                        "/support.html",
+                        "/electroco.html",
+                        "/aquaco.html",
+                        "/topupnet.html",
+                        "/css/*",
+                        "/js/*",
+                        "/favicon.ico",
+                        "/error")
+                    .permitAll()
                     .anyRequest()
                     .authenticated())
         .oauth2ResourceServer(

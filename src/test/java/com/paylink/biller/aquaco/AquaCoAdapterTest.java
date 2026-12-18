@@ -36,6 +36,10 @@ class AquaCoAdapterTest {
     void inquiryTranslatesXmlResponseIntoPayLinkResponse() {
         server.expect(requestTo("http://mock-billers:8081/aquaco/inquiry"))
                 .andExpect(method(HttpMethod.POST))
+                // The real mock consumes XML only: regressions to JSON must fail here.
+                .andExpect(request -> org.assertj.core.api.Assertions.assertThat(
+                        request.getHeaders().getContentType())
+                        .isEqualTo(MediaType.APPLICATION_XML))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "<accountNumber>200001</accountNumber>")))
                 .andRespond(withSuccess("""
@@ -77,6 +81,9 @@ class AquaCoAdapterTest {
     void paymentTranslatesSuccessToConfirmed() {
         server.expect(requestTo("http://mock-billers:8081/aquaco/pay"))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(request -> org.assertj.core.api.Assertions.assertThat(
+                        request.getHeaders().getContentType())
+                        .isEqualTo(MediaType.APPLICATION_XML))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "<amount>50.00</amount>")))
                 .andRespond(withSuccess("""

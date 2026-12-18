@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Support Employee endpoints for payment lookup and account moderation. */
 @RestController
@@ -84,6 +85,64 @@ public class SupportController {
           String referenceCode) {
     return supportService.paymentHistory(userIdFrom(principal), referenceCode);
   }
+
+  /** FR-21 helper: resolves a customer or agent account by phone for block/unblock. */
+  @GetMapping("/accounts/by-phone/{phoneNumber}")
+  @Tag(name = "Accounts and Wallet")
+  @Operation(
+      summary = "Look up a customer or agent account by phone number",
+      description = "Resolves a customer or agent account by phone number (SUPPORT only).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Account found",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = AccountLookupResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid JWT",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Caller does not have SUPPORT role",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "No account with phone number",
+        content =
+            @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class)))
+  })
+  public AccountLookupResponse lookupByPhone(
+      @Parameter(description = "Registered phone number", example = "01000000000")
+          @PathVariable
+          String phoneNumber) {
+    return supportService.lookupByPhoneNumber(phoneNumber)
+        .map(user -> new AccountLookupResponse(
+            user.getId(), user.getFullName(), user.getPhoneNumber(),
+            user.getRole().name(), user.getStatus().name()))
+        .orElseThrow(() -> new ResponseStatusException(
+            HttpStatus.NOT_FOUND, "No account with phone number " + phoneNumber));
+  }
+
+  /** Response describing an account for the support console. */
+  @Schema(description = "Support account lookup details")
+  public record AccountLookupResponse(
+      @Schema(description = "Account UUID", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+          UUID accountId,
+      @Schema(description = "Full name", example = "Test Customer") String fullName,
+      @Schema(description = "Phone number", example = "01000000000") String phoneNumber,
+      @Schema(description = "Account role", example = "CUSTOMER") String role,
+      @Schema(description = "Account status", example = "ACTIVE") String accountStatus) {}
 
   /** Blocks a customer or agent account with a recorded audit reason. */
   @PostMapping("/accounts/{accountId}/block")

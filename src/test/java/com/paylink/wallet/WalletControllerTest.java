@@ -12,7 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.paylink.account.AccountStatusGuard;
+import com.paylink.catalog.BillerRepository;
 import com.paylink.config.SecurityConfig;
+import com.paylink.payment.PaymentRepository;
 import com.paylink.shared.money.Money;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -36,6 +38,8 @@ class WalletControllerTest {
 
   @MockBean private WalletService walletService;
   @MockBean private AccountStatusGuard accountStatusGuard;
+  @MockBean private PaymentRepository paymentRepository;
+  @MockBean private BillerRepository billerRepository;
 
   private UUID userId;
   private UUID walletId;

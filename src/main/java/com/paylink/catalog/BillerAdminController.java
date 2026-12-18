@@ -26,6 +26,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -96,6 +97,13 @@ public class BillerAdminController {
   public BillerResponse createBiller(
       @Valid @RequestBody CreateBillerRequest request, @AuthenticationPrincipal Jwt principal) {
     return adminService.createBiller(request, actorOf(principal));
+  }
+
+  /** Lists ALL billers including disabled ones (admin console, FR-6). */
+  @GetMapping("/billers")
+  @Operation(summary = "List all billers, including disabled")
+  public List<BillerResponse> listAllBillers() {
+    return adminService.listAllBillers();
   }
 
   /** Updates an existing biller. */
