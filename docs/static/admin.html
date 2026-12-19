@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink — Admin</h1>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <div id="subnav" class="subnav"></div>
+
+  <section id="accessNotice" class="hidden">
+    <h2>Admin console</h2>
+    <p id="accessText"></p>
+  </section>
+
+  <div id="console" class="hidden">
+    <section>
+      <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Admin tools</h2>
+      <p class="hint">Each tool is its own page: every admin API group gets a focused
+         view. All actions are audited.</p>
+      <div class="grid2">
+        <div>
+          <h2>Daily report</h2>
+          <p>Payments, fees earned, commissions paid and failures per biller,
+             for any UTC date.</p>
+          <button class="primary" onclick="window.location='admin-report.html'">
+            Open daily report</button>
+        </div>
+        <div>
+          <h2>Verify users</h2>
+          <p>Look up an account by phone and upgrade it to the verified level
+             (30,000 EGP daily limit).</p>
+          <button class="primary" onclick="window.location='admin-verify.html'">
+            Verify users</button>
+        </div>
+        <div>
+          <h2>Configuration</h2>
+          <p>Fee, limit, promotion and retry values — editable at runtime,
+             audited, effective immediately.</p>
+          <button class="primary" onclick="window.location='admin-config.html'">
+            Edit configuration</button>
+        </div>
+        <div>
+          <h2>Biller catalog</h2>
+          <p>Add billers, disable and re-enable them. Disabled billers are hidden
+             from customers and block new payments.</p>
+          <button class="primary" onclick="window.location='admin-billers.html'">
+            Manage billers</button>
+        </div>
+        <div>
+          <h2>Reconciliation</h2>
+          <p>Upload a biller's nightly settlement CSV and review the differences
+             against PayLink's records.</p>
+          <button class="primary" onclick="window.location='admin-reconciliation.html'">
+            Reconcile</button>
+        </div>
+        <div>
+          <h2>Support console</h2>
+          <p>Search a payment's full history, block or unblock accounts, and review
+             customer refund requests. Requires the SUPPORT account
+             (seeded: phone 01000000001).</p>
+          <button class="primary" onclick="window.location='support.html'">
+            Open support console</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Today at a glance</h2>
+      <div id="glanceBox"><p class="hint">Loading…</p></div>
+    </section>
+  </div>
+</main>
+<script src="js/mock-backend.js"></script>
+<script src="js/common.js"></script>
+<script src="js/admin-common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("admin");
+PayAdmin.subnav("");
+
+if (PayAdmin.guard()) {
+  const today = new Date().toISOString().slice(0, 10);
+  PayLinkUI.api("/api/admin/reports/daily?date=" + today).then(report => {
+    const rows = report.rows || [];
+    const box = document.getElementById("glanceBox");
+    if (rows.length === 0) {
+      box.innerHTML = '<p class="hint">No payments today yet.</p>';
+      return;
+    }
+    box.innerHTML =
+        '<table><thead><tr><th>Biller</th><th>Payments</th><th>Fees earned</th>' +
+        "<th>Commissions</th><th>Failed</th></tr></thead><tbody>" +
+        rows.map(row => "<tr><td>" + row.billerName + '</td><td class="num">' +
+            row.paymentCount + '</td><td class="num">' + row.feesEarned +
+            '</td><td class="num">' + row.commissionsPaid + '</td><td class="num">' +
+            row.failedCount + "</td></tr>").join("") + "</tbody></table>";
+  }).catch(e => {
+    document.getElementById("glanceBox").innerHTML =
+        '<p class="msg err">Could not load today\u2019s report: ' + e.message + "</p>";
+  });
+}
+</script>
+</body>
+</html>

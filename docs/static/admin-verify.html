@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — verify users</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink — Admin</h1>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <div id="subnav" class="subnav"></div>
+
+  <section id="accessNotice" class="hidden">
+    <h2>Verify users</h2>
+    <p id="accessText"></p>
+  </section>
+
+  <div id="console" class="hidden">
+    <section>
+      <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>Verified upgrade</h2>
+      <p class="hint">Look up an account by phone number. Verified accounts pay up to
+         30,000 EGP per day instead of 5,000. Staff accounts cannot be upgraded.</p>
+      <div class="row" style="align-items:end">
+        <div style="flex:2"><label>Phone number</label>
+          <input id="lookupPhone" placeholder="01012345678"></div>
+        <div style="flex:0"><button class="primary" id="lookupButton">Look up</button></div>
+      </div>
+      <div id="accountBox" style="margin-top:12px"></div>
+    </section>
+  </div>
+</main>
+<script src="js/mock-backend.js"></script>
+<script src="js/common.js"></script>
+<script src="js/admin-common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("admin");
+PayAdmin.subnav("admin-verify");
+PayAdmin.guard();
+
+let account = null;
+
+function badgeFor(level) {
+  return level === "VERIFIED" ? "badge-ok" : "badge-warn";
+}
+
+function renderAccount() {
+  const box = document.getElementById("accountBox");
+  if (!account) { box.innerHTML = ""; return; }
+  box.innerHTML =
+      '<p><b>' + account.fullName + "</b> — " + account.phoneNumber + "<br>" +
+      'Role: ' + account.role + " · Status: " + account.status + " · Level: " +
+      '<span class="badge ' + badgeFor(account.verificationLevel) + '">' +
+      account.verificationLevel + "</span></p>" +
+      (account.verificationLevel === "VERIFIED"
+          ? '<p class="hint">Already verified — the 30,000 EGP daily limit applies.</p>'
+          : (account.role === "CUSTOMER" || account.role === "AGENT"
+              ? '<button class="primary" id="verifyButton">Upgrade to verified</button>'
+              : '<p class="hint">Staff accounts cannot be upgraded.</p>'));
+  const verifyButton = document.getElementById("verifyButton");
+  if (verifyButton) {
+    verifyButton.addEventListener("click", async () => {
+      try {
+        await PayLinkUI.busy(verifyButton, PayLinkUI.api(
+            "/api/admin/users/" + account.userId + "/verify", { method: "POST" })
+            .then(updated => {
+              account.verificationLevel = updated.verificationLevel;
+              renderAccount();
+            }));
+      } catch (e) {
+        PayLinkUI.msg("accountBox", "Upgrade failed: " + e.message, true);
+      }
+    });
+  }
+}
+
+document.getElementById("lookupButton").addEventListener("click", async () => {
+  const phone = document.getElementById("lookupPhone").value.trim();
+  const box = document.getElementById("accountBox");
+  if (phone === "") {
+    PayLinkUI.msg("accountBox", "Enter a phone number.", true);
+    return;
+  }
+  try {
+    account = await PayLinkUI.api(
+        "/api/admin/users/by-phone/" + encodeURIComponent(phone));
+    renderAccount();
+  } catch (e) {
+    account = null;
+    box.innerHTML = '<p class="msg err">Lookup failed: ' + e.message + "</p>";
+  }
+});
+</script>
+</body>
+</html>

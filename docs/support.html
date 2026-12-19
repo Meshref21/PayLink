@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — support</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink</h1>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section id="accessNotice" class="hidden">
+    <h2>Support console</h2>
+    <p id="accessText"></p>
+  </section>
+
+  <div id="console" class="hidden">
+    <!-- ====== FR-20 payment search ====== -->
+    <section>
+      <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Search a payment</h2>
+      <div class="row" style="align-items:end">
+        <div style="flex:2"><label>Payment reference</label>
+          <input id="searchReference" placeholder="PAY-…"></div>
+        <div style="flex:0"><button class="primary" id="searchButton">Search</button></div>
+      </div>
+      <div id="searchResult" style="margin-top:12px"></div>
+    </section>
+
+    <!-- ====== FR-21 block / unblock ====== -->
+    <section>
+      <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Block / unblock an account</h2>
+      <div class="row" style="align-items:end">
+        <div style="flex:2"><label>Account phone number</label>
+          <input id="accountPhone" placeholder="01012345678"></div>
+        <div style="flex:0"><button class="primary" id="accountLookup">Look up</button></div>
+      </div>
+      <div id="accountBox" style="margin-top:12px"></div>
+    </section>
+
+    <!-- ====== FR-27 refund review ====== -->
+    <section>
+      <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>Refund requests</h2>
+      <div class="row" style="align-items:end">
+        <div style="flex:0">
+          <select id="refundStatus">
+            <option value="PENDING">Pending</option>
+            <option value="APPROVED">Approved</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </div>
+        <div style="flex:0"><button class="primary" id="loadRefundsButton">Load refund requests</button></div>
+      </div>
+      <div id="refundBox" style="margin-top:12px"></div>
+    </section>
+  </div>
+</main>
+<script src="js/mock-backend.js"></script>
+<script src="js/common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("support");
+
+if (PayLinkUI.role() !== "SUPPORT") {
+  document.getElementById("accessNotice").classList.remove("hidden");
+  document.getElementById("accessText").textContent =
+      "This console requires the SUPPORT role. Sign in with the seeded support "
+      + "account (phone 01000000001) to search payments, block accounts and "
+      + "review refund requests.";
+} else {
+  document.getElementById("console").classList.remove("hidden");
+}
+
+// ---- FR-20 payment search ----
+document.getElementById("searchButton").addEventListener("click", async () => {
+  const reference = document.getElementById("searchReference").value.trim();
+  const box = document.getElementById("searchResult");
+  if (reference === "") { PayLinkUI.msg("searchResult", "Enter a payment reference.", true); return; }
+  try {
+    await PayLinkUI.busy(document.getElementById("searchButton"), (async () => {
+      const history = await PayLinkUI.api("/api/support/payments/"
+          + encodeURIComponent(reference));
+      const details = history.payment;
+      let html =
+          '<p><span class="badge ' +
+          (details.status === "COMPLETED" ? "badge-ok" :
+           details.status === "REFUNDED" ? "badge-ok" :
+           details.status === "FAILED" || details.status === "REJECTED" ? "badge-err" :
+           "badge-warn") + '">' + details.status + "</span> " +
+          "<b>" + details.referenceCode + "</b> — " + details.billerCode + " / " +
+          details.serviceType + "<br>Amount " + details.amount + " + fee " +
+          details.feeAmount + " = total " + details.totalAmount + " " +
+          details.currency + " · commission " + details.commissionAmount +
+          "<br>Customer: " + details.customerId +
+          (details.agentId ? " · Agent: " + details.agentId : "") + "</p>";
+      const events = history.history || [];
+      if (events.length === 0) {
+        html += '<p class="hint">No history events recorded.</p>';
+      } else {
+        html += '<table><thead><tr><th>When (UTC)</th><th>Type</th><th>Details</th></tr></thead><tbody>' +
+            events.map(event => "<tr><td>" + PayLinkUI.fmt(event.occurredAt) +
+                "</td><td>" + event.type + "</td><td>" + describeEvent(event) +
+                "</td></tr>").join("") + "</tbody></table>";
+      }
+      box.innerHTML = html;
+    })());
+  } catch (e) { box.innerHTML = '<p class="msg err">Search failed: ' + e.message + "</p>"; }
+});
+
+function describeEvent(event) {
+  if (event.statusTransition) {
+    return (event.statusTransition.fromState || "—") + " → " +
+        event.statusTransition.toState +
+        (event.statusTransition.reason ? " (" + event.statusTransition.reason + ")" : "");
+  }
+  if (event.ledgerMovement) {
+    const move = event.ledgerMovement;
+    return move.entryType + " " + move.direction + " " + move.amount + " " +
+        move.currency + " [" + move.balanceBucket + "]";
+  }
+  if (event.notificationOutcome) {
+    const note = event.notificationOutcome;
+    return note.channel + " " + note.status + " (retries: " + note.retryCount + ")";
+  }
+  if (event.auditEvent) {
+    const audit = event.auditEvent;
+    return audit.who + " — " + audit.action +
+        (audit.why ? " (" + audit.why + ")" : "");
+  }
+  return "";
+}
+
+// ---- FR-21 account lookup + block/unblock ----
+let lookedUpAccount = null;
+
+document.getElementById("accountLookup").addEventListener("click", async () => {
+  const phone = document.getElementById("accountPhone").value.trim();
+  const box = document.getElementById("accountBox");
+  if (phone === "") { PayLinkUI.msg("accountBox", "Enter a phone number.", true); return; }
+  try {
+    await PayLinkUI.busy(document.getElementById("accountLookup"), (async () => {
+      lookedUpAccount = await PayLinkUI.api("/api/support/accounts/by-phone/"
+          + encodeURIComponent(phone));
+      renderAccount(box);
+    })());
+  } catch (e) {
+    lookedUpAccount = null;
+    box.innerHTML = '<p class="msg err">Lookup failed: ' + e.message + "</p>";
+  }
+});
+
+function renderAccount(box) {
+  const isMoneyAccount = lookedUpAccount.role === "CUSTOMER"
+      || lookedUpAccount.role === "AGENT";
+  const blocked = lookedUpAccount.accountStatus === "BLOCKED";
+  box.innerHTML =
+      '<p><b>' + lookedUpAccount.fullName + "</b> — " + lookedUpAccount.phoneNumber +
+      '<br>Role: ' + lookedUpAccount.role + " · Status: " +
+      '<span class="badge ' + (blocked ? "badge-err" : "badge-ok") + '">' +
+      lookedUpAccount.accountStatus + "</span></p>" +
+      (isMoneyAccount
+          ? '<div class="row" style="align-items:end">' +
+            '<div style="flex:2"><label>Reason (audited)</label>' +
+            '<input id="blockReason" placeholder="e.g. confirmed fraud"></div>' +
+            '<div style="flex:0"><button class="primary" id="toggleBlockButton">' +
+            (blocked ? "Unblock account" : "Block account") + "</button></div></div>"
+          : '<p class="hint">Staff accounts cannot be blocked.</p>');
+  const toggle = document.getElementById("toggleBlockButton");
+  if (toggle) {
+    toggle.addEventListener("click", async () => {
+      const reasonInput = document.getElementById("blockReason");
+      const reason = reasonInput ? reasonInput.value.trim() : "";
+      if (reason === "") {
+        PayLinkUI.msg("accountBox", "A reason is required — the action is audited.", true);
+        return;
+      }
+      const action = blocked ? "unblock" : "block";
+      try {
+        await PayLinkUI.busy(toggle, PayLinkUI.api(
+            "/api/support/accounts/" + lookedUpAccount.accountId + "/" + action,
+            { method: "POST", body: JSON.stringify({ reason: reason }) })
+            .then(updated => {
+              lookedUpAccount.accountStatus = updated.status;
+              PayLinkUI.msg("accountBox", "Account is now " + updated.status
+                  + " (audited).", false);
+              renderAccount(box);
+            }));
+      } catch (e) { PayLinkUI.msg("accountBox", action + " failed: " + e.message, true); }
+    });
+  }
+}
+
+// ---- FR-27 refund review ----
+async function loadRefunds() {
+  const status = document.getElementById("refundStatus").value;
+  const box = document.getElementById("refundBox");
+  try {
+    await PayLinkUI.busy(document.getElementById("loadRefundsButton"), (async () => {
+      const refunds = await PayLinkUI.api("/api/support/refund-requests?status=" + status);
+      if (refunds.length === 0) {
+        box.innerHTML = '<p class="hint">No ' + status.toLowerCase()
+            + " refund requests.</p>";
+        return;
+      }
+      box.innerHTML =
+          '<table><thead><tr><th>Reference</th><th>Reason</th><th>Requested (UTC)</th>' +
+          "<th>Status</th><th></th></tr></thead><tbody>" +
+          refunds.map(refund =>
+              "<tr><td>" + refund.referenceCode + "</td><td>" + refund.reason +
+              "</td><td>" + PayLinkUI.fmt(refund.requestedAt) + "</td><td>" +
+              '<span class="badge ' +
+              (refund.status === "APPROVED" ? "badge-ok" :
+               refund.status === "REJECTED" ? "badge-err" : "badge-warn") + '">' +
+              refund.status + "</span></td><td>" +
+              (refund.status === "PENDING"
+                  ? '<button class="primary approve-refund" data-id="' + refund.id +
+                    '">Approve</button> ' +
+                    '<button class="reject-refund" data-id="' + refund.id +
+                    '">Reject</button>'
+                  : "") +
+              "</td></tr>").join("") + "</tbody></table>";
+      box.querySelectorAll(".approve-refund").forEach(button => {
+        button.addEventListener("click", async () => {
+          try {
+            await PayLinkUI.busy(button, PayLinkUI.api(
+                "/api/support/refund-requests/" + button.dataset.id + "/approve",
+                { method: "POST" }).then(() => loadRefunds()));
+          } catch (e) { PayLinkUI.msg("refundBox", "Approve failed: " + e.message, true); }
+        });
+      });
+      box.querySelectorAll(".reject-refund").forEach(button => {
+        button.addEventListener("click", async () => {
+          const note = window.prompt("Review note (optional):") || "";
+          try {
+            await PayLinkUI.busy(button, PayLinkUI.api(
+                "/api/support/refund-requests/" + button.dataset.id + "/reject",
+                { method: "POST", body: JSON.stringify({ note: note }) })
+                .then(() => loadRefunds()));
+          } catch (e) { PayLinkUI.msg("refundBox", "Reject failed: " + e.message, true); }
+        });
+      });
+    })());
+  } catch (e) { box.innerHTML = '<p class="msg err">Load failed: ' + e.message + "</p>"; }
+});
+document.getElementById("loadRefundsButton").addEventListener("click", loadRefunds);
+</script>
+</body>
+</html>

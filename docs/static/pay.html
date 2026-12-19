@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink — pay a bill</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/paylink.css">
+</head>
+<body>
+<header>
+  <h1>PayLink</h1>
+  <nav>
+    <a data-nav="wallet" data-roles="CUSTOMER AGENT" href="wallet.html">Wallet</a>
+    <a data-nav="electroco" data-roles="CUSTOMER AGENT" href="electroco.html">ElectroCo</a>
+    <a data-nav="aquaco" data-roles="CUSTOMER AGENT" href="aquaco.html">AquaCo</a>
+    <a data-nav="topupnet" data-roles="CUSTOMER AGENT" href="topupnet.html">TopUpNet</a>
+    <a data-nav="support" data-roles="SUPPORT" href="support.html">Support</a>
+    <a data-nav="admin" data-roles="ADMIN" href="admin.html">Admin</a>
+    <span id="whoami"></span>
+    <button id="logoutButton">Log out</button>
+  </nav>
+</header>
+
+<main>
+  <section id="staffNotice" class="hidden">
+    <h2>Staff account</h2>
+    <p>
+      You are signed in as <b id="staffRole"></b>. Staff accounts administer PayLink
+      and don't pay bills from wallets. Payments require a customer or agent login.
+    </p>
+  </section>
+
+  <section id="paySection" class="hidden">
+    <h2 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/><line x1="1" y1="15" x2="5" y2="15"/></svg>Pay a bill</h2>
+    <div class="row">
+      <div><label>Biller</label><select id="billerSelect"></select></div>
+      <div><label>Service</label><select id="serviceSelect"></select></div>
+    </div>
+    <div id="inputFields"></div>
+    <div class="row" style="margin-top:12px; align-items:end;">
+      <div style="flex:2">
+        <label id="amountLabel">Amount (EGP)</label>
+        <input id="paymentAmount" placeholder="5.00 – 10,000.00">
+      </div>
+      <div style="flex:0"><button class="primary" id="inquireButton">Check bill / top-up</button></div>
+    </div>
+    <p class="hint" id="amountHint">
+      Bill services (ElectroCo, AquaCo): leave empty — the amount comes from the biller.
+      Mobile top-up (TopUpNet): you choose the amount.
+    </p>
+
+    <div id="breakdown" class="hidden" style="margin-top:10px"></div>
+    <button id="payButton" class="primary hidden">Confirm &amp; pay</button>
+    <div id="payMsg" class="msg"></div>
+  </section>
+
+  <section id="resultSection" class="hidden">
+    <h2>Payment result</h2>
+    <div id="resultBox"></div>
+  </section>
+</main>
+<script src="js/mock-backend.js"></script>
+<script src="js/common.js"></script>
+<script>
+PayLinkUI.requireAuth();
+PayLinkUI.header("pay");
+
+const inquireButton = document.getElementById("inquireButton");
+const payButton = document.getElementById("payButton");
+
+let cachedServices = [];
+let currentInquiry = null;
+
+async function loadBillers() {
+  const billers = await PayLinkUI.api("/api/billers");
+  const select = document.getElementById("billerSelect");
+  select.innerHTML = billers.map(biller =>
+      '<option value="' + biller.id + '">' + biller.name + " (" + biller.code + ")</option>"
+  ).join("");
+  await loadServices();
+}
+
+async function loadServices() {
+  const billerId = document.getElementById("billerSelect").value;
+  cachedServices = await PayLinkUI.api("/api/billers/" + billerId + "/services");
+  const select = document.getElementById("serviceSelect");
+  select.innerHTML = cachedServices.map(service =>
+      '<option value="' + service.id + '">' + service.type + "</option>").join("");
+  renderInputFields();
+}
+
+function selectedService() {
+  const serviceId = document.getElementById("serviceSelect").value;
+  return cachedServices.find(service => service.id === serviceId);
+}
+
+function renderInputFields() {
+  const service = selectedService();
+  const container = document.getElementById("inputFields");
+  container.innerHTML = "";
+  const amountRow = document.getElementById("amountRow") || document.querySelector(".row[style*='align-items:end']");
+  const amountInput = document.getElementById("paymentAmount");
+  const isTopUp = service && service.type === "MOBILE_TOPUP";
+  document.getElementById("amountLabel").textContent = isTopUp
+      ? "Amount (EGP) * — you choose the top-up amount"
+      : "Amount — taken from the bill automatically";
+  amountInput.value = "";
+  if (amountRow) amountRow.classList.toggle("hidden", !isTopUp);
+  if (!service) return;
+  const examples = {
+    meterNumber: "EL-1001 (mock meters: EL-1001 … EL-1007)",
+    accountNumber: "200001 (mock accounts: 200001 – 200003)",
+    phone_number: "01012345678"
+  };
+  (service.inputFields || []).forEach(field => {
+    const label = document.createElement("label");
+    label.textContent = field.name + (field.required ? " *" : "");
+    const input = document.createElement("input");
+    input.dataset.fieldName = field.name;
+    input.placeholder = examples[field.name] || "";
+    container.appendChild(label);
+    container.appendChild(input);
+  });
+  hideBreakdownAndPay();
+}
+
+function collectInputs() {
+  const values = {};
+  document.querySelectorAll("#inputFields input").forEach(input => {
+    if (input.value.trim() !== "") values[input.dataset.fieldName] = input.value.trim();
+  });
+  return values;
+}
+
+function hideBreakdownAndPay() {
+  document.getElementById("breakdown").classList.add("hidden");
+  document.getElementById("payButton").classList.add("hidden");
+}
+
+document.getElementById("billerSelect").addEventListener("change", loadServices);
+document.getElementById("serviceSelect").addEventListener("change", renderInputFields);
+
+inquireButton.addEventListener("click", async () => {
+  try {
+    const service = selectedService();
+    const isTopUp = service && service.type === "MOBILE_TOPUP";
+    let amount = null;
+    if (isTopUp) {
+      amount = document.getElementById("paymentAmount").value.trim();
+      if (amount === "") {
+        PayLinkUI.msg("payMsg", "Top-up needs an amount — enter how much credit to buy.", true);
+        return;
+      }
+    }
+    await PayLinkUI.busy(inquireButton, (async () => {
+      currentInquiry = await PayLinkUI.api("/api/payments/inquire", {
+        method: "POST", body: JSON.stringify({
+          serviceId: document.getElementById("serviceSelect").value,
+          amount: amount, inputFields: collectInputs() }) });
+
+      const currency = currentInquiry.currency || "EGP";
+      document.getElementById("breakdown").innerHTML =
+          "<div><span>Amount</span><span>" + currentInquiry.amount + " " + currency +
+          "</span></div>" +
+          "<div><span>Service fee</span><span>" + currentInquiry.fee + " " + currency +
+          "</span></div>" +
+          '<div class="total"><span>Total</span><span>' + currentInquiry.total + " " +
+          currency + "</span></div>" +
+          "<div><span>Biller status</span><span>" + currentInquiry.billerStatus +
+          "</span></div>" +
+          (currentInquiry.message
+              ? '<div class="hint">' + currentInquiry.message + "</div>" : "");
+      document.getElementById("breakdown").classList.remove("hidden");
+      document.getElementById("payButton").classList.remove("hidden");
+      PayLinkUI.msg("payMsg", "");
+    })());
+  } catch (e) { PayLinkUI.msg("payMsg", "Bill inquiry failed: " + e.message, true); }
+});
+
+payButton.addEventListener("click", async () => {
+  if (!currentInquiry) return;
+  try {
+    await PayLinkUI.busy(payButton, (async () => {
+      const body = await PayLinkUI.api("/api/payments", {
+        method: "POST",
+        headers: PayLinkUI.headers({ "Idempotency-Key": crypto.randomUUID() }),
+        body: JSON.stringify({
+          serviceId: document.getElementById("serviceSelect").value,
+          amount: currentInquiry.amount,
+          inputFields: collectInputs() }) });
+
+      const inProgress = ["INITIATED", "FUNDS_HELD", "SENT_TO_BILLER"]
+          .indexOf(body.state) >= 0;
+      const badgeClass =
+          (body.state === "COMPLETED" || body.state === "REFUNDED") ? "badge-ok"
+          : (body.state === "FAILED" || body.state === "REJECTED") ? "badge-err"
+          : "badge-warn";
+      const outcome = inProgress
+          ? "The biller is processing it — the callback will complete or refund it. "
+            + "The total is held on your wallet meanwhile."
+          : (body.state === "COMPLETED"
+              ? "Paid — the amount has been charged from your wallet."
+              : "No money was charged.");
+      document.getElementById("resultBox").innerHTML =
+          '<span class="badge ' + badgeClass + '">' + body.state + "</span> " +
+          "Reference " + body.referenceCode + " — total " + body.total + " " +
+          (body.currency || "EGP") + "<br>" + outcome;
+      document.getElementById("resultSection").classList.remove("hidden");
+      hideBreakdownAndPay();
+    })());
+  } catch (e) { PayLinkUI.msg("payMsg", "Payment failed: " + e.message, true); }
+});
+
+if (PayLinkUI.isStaff()) {
+  document.getElementById("staffRole").textContent = PayLinkUI.role().toLowerCase();
+  document.getElementById("staffNotice").classList.remove("hidden");
+} else {
+  document.getElementById("paySection").classList.remove("hidden");
+  loadBillers();
+}
+</script>
+</body>
+</html>
