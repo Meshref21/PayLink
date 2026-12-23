@@ -67,16 +67,28 @@ jobs:
           docker build -t paylink-mock-billers:ci ./mock-billers
 
   # Deploys the full stack on the team's self-hosted runner whenever main is
-  # green. Register a runner with the "self-hosted-paylink" label on the machine
-  # that runs Docker (brief section 4, Phase 2 item 6). Rollback is documented
-  # in docs/deployment.md.
+  # green. The runner needs the "self-hosted" and "paylink" labels and must run
+  # on the machine that runs Docker (brief section 4, Phase 2 item 6). Rollback
+  # is documented in docs/deployment.md.
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: build
     runs-on: [self-hosted, paylink]
+
+    # Only one deployment at a time
+    concurrency: deploy-production
+
+    env:
+      POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
+      POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, needed for rollback
 
       - name: Deploy the full stack
         run: docker compose up -d --build
@@ -89,12 +101,20 @@ jobs:
             fi
             sleep 5
           done
-          echo "Stack failed to become healthy"; exit 1
+          echo "Stack failed to become healthy"
+          docker compose ps
+          docker compose logs --tail=100
+          exit 1
 
       - name: Rollback on failure (documented escape hatch)
         if: failure()
         run: |
-          docker compose down || true
           git checkout ${{ github.event.before }}
           docker compose up -d --build
-          curl -fsS http://localhost:8081/actuator/health | grep -q '"UP"'
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/actuator/health | grep -q '"UP"'; then
+              echo "Rollback succeeded"; exit 0
+            fi
+            sleep 5
+          done
+          echo "Rollback failed"; exit 1
